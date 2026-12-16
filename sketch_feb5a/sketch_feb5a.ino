@@ -1,10 +1,3 @@
-/*
- * ESP32 RECEIVER: LoRa E32 FEATURE packets -> WiFi HTTP API
- * Packet layout must match esp32_sender_mpu6050_features_raw.ino exactly.
- * Receives one feature packet per 10-second, 100-sample window.
- * RAW MPU6050 samples are NOT transmitted over LoRa; they are CSV on sender USB.
- */
-
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <time.h>

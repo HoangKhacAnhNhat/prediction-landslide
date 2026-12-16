@@ -1,492 +1,486 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Line } from "react-chartjs-2"
 import io from "socket.io-client"
 import "chart.js/auto"
 import "./App.css"
 
-const socket = io("http://localhost:5000")
-const UPDATE_INTERVAL = 1000
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
+const socket = io(API_BASE, { autoConnect: true })
+const UPDATE_INTERVAL = 5000
+const MAX_POINTS = 100
+
+const METRICS = [
+  {
+    key: "soilMoistureRelativePct",
+    title: "Độ ẩm đất",
+    unit: "%",
+    description: "Giá trị đã hiệu chuẩn từ cảm biến",
+    color: "#38bdf8",
+    digits: 2,
+  },
+  {
+    key: "predictedPorePressureKpa",
+    title: "Áp lực nước lỗ rỗng",
+    unit: "kPa",
+    description: "Giá trị dự đoán bởi AI Virtual Sensor",
+    color: "#a78bfa",
+    digits: 4,
+  },
+  {
+    key: "acc_magnitude_mean_g",
+    title: "Gia tốc tổng hợp trung bình",
+    unit: "g",
+    description: "Mean acceleration magnitude",
+    color: "#34d399",
+    digits: 5,
+  },
+  {
+    key: "dynamic_rms_g",
+    title: "RMS gia tốc động",
+    unit: "g",
+    description: "Dynamic acceleration RMS",
+    color: "#fbbf24",
+    digits: 5,
+  },
+  {
+    key: "dynamic_variance_m_s4",
+    title: "Phương sai gia tốc động",
+    unit: "m/s⁴",
+    description: "Dynamic acceleration variance",
+    color: "#fb7185",
+    digits: 6,
+  },
+  {
+    key: "gyro_rms_deg_s",
+    title: "RMS vận tốc góc",
+    unit: "°/s",
+    description: "Gyroscope RMS",
+    color: "#22d3ee",
+    digits: 5,
+  },
+  {
+    key: "tilt_reference_mean_deg",
+    title: "Góc nghiêng tham chiếu",
+    unit: "°",
+    description: "Mean reference tilt",
+    color: "#c084fc",
+    digits: 3,
+  },
+]
+
+const numberValue = (value) => {
+  if (value === null || value === undefined || value === "") return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+const formatValue = (value, digits = 2) => {
+  const parsed = numberValue(value)
+  return parsed === null
+    ? "--"
+    : parsed.toLocaleString("vi-VN", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      })
+}
+
+const getTimestamp = (item) =>
+  item?.measurementTime || item?.receivedAt || item?.time || item?.createdAt || null
+
+const formatTime = (value) => {
+  if (!value) return "--"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour12: false,
+  })
+}
+
+const getId = (item) =>
+  item?._id || `${item?.schema || "sensor"}-${item?.packetSeq}-${item?.windowStartMillis}`
 
 function App() {
   const [data, setData] = useState([])
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const [activePage, setActivePage] = useState("dashboard")
-  const [lastUpdated, setLastUpdated] = useState(null)
   const [sensorOnline, setSensorOnline] = useState(false)
   const [lastSensorSeen, setLastSensorSeen] = useState(null)
+  const [serverConnected, setServerConnected] = useState(socket.connected)
+
+  const addReading = (reading) => {
+    if (!reading) return
+    setData((previous) => {
+      const id = getId(reading)
+      if (previous.some((item) => getId(item) === id)) return previous
+      return [reading, ...previous].slice(0, MAX_POINTS)
+    })
+    setLastSensorSeen(getTimestamp(reading))
+    setSensorOnline(true)
+  }
 
   useEffect(() => {
+    let mounted = true
+
     const loadHistory = async () => {
       try {
-        setIsLoading(true)
-        const response = await fetch("http://localhost:5000/api/sensor/history?limit=50")
-        if (!response.ok) throw new Error("Failed to load history")
-        const history = await response.json()
-        setData(history.reverse())
-        setLastUpdated(new Date())
-      } catch (err) {
-        console.error("Lỗi tải lịch sử:", err)
+        const response = await fetch(`${API_BASE}/api/sensor/history?limit=${MAX_POINTS}`)
+        if (!response.ok) throw new Error(`History API trả về HTTP ${response.status}`)
+        const result = await response.json()
+        const history = Array.isArray(result) ? result : result?.data || result?.history || []
+        if (mounted) {
+          setData([...history].reverse())
+          setLoadError("")
+        }
+      } catch (error) {
+        console.error("Không tải được lịch sử cảm biến:", error)
+        if (mounted) setLoadError(error.message || "Không thể tải lịch sử dữ liệu")
       } finally {
-        setIsLoading(false)
+        if (mounted) setIsLoading(false)
       }
     }
 
-    loadHistory()
-
     const loadStatus = async () => {
       try {
-        const response = await fetch("http://localhost:5000/api/sensor/status")
-        if (!response.ok) throw new Error("Failed to load sensor status")
+        const response = await fetch(`${API_BASE}/api/sensor/status`)
+        if (!response.ok) throw new Error(`Status API trả về HTTP ${response.status}`)
         const status = await response.json()
-        setSensorOnline(status.online)
-        setLastSensorSeen(status.lastSeen)
-      } catch (err) {
-        setSensorOnline(false)
-        console.error("Loi tai trang thai cam bien:", err)
+        if (!mounted) return
+        setSensorOnline(Boolean(status.online))
+        setLastSensorSeen(status.lastSeen || null)
+      } catch (error) {
+        if (mounted) setSensorOnline(false)
+        console.error("Không tải được trạng thái cảm biến:", error)
       }
     }
 
     const loadLatest = async () => {
       try {
-        const response = await fetch("http://localhost:5000/api/sensor/latest")
-        if (!response.ok) throw new Error("Failed to load latest sensor data")
+        const response = await fetch(`${API_BASE}/api/sensor/latest`)
+        if (!response.ok) throw new Error(`Latest API trả về HTTP ${response.status}`)
         const latest = await response.json()
-        if (!latest?._id) return
-        setData(prev => {
-          if (prev.some(item => item._id === latest._id)) return prev
-          return [latest, ...prev].slice(0, 50)
-        })
-        setLastUpdated(new Date())
-      } catch (err) {
-        console.error("Lỗi tải dữ liệu mới nhất:", err)
+        if (mounted && latest && (latest._id || latest.packetSeq !== undefined)) addReading(latest)
+      } catch (error) {
+        console.error("Không tải được dữ liệu mới nhất:", error)
       }
     }
 
-    const refreshTimer = setInterval(loadLatest, UPDATE_INTERVAL)
-    const statusTimer = setInterval(loadStatus, UPDATE_INTERVAL)
+    const onConnect = () => setServerConnected(true)
+    const onDisconnect = () => setServerConnected(false)
+    const onSensorData = (reading) => addReading(reading)
+    const onSensorStatus = (status) => {
+      setSensorOnline(Boolean(status.online))
+      setLastSensorSeen(status.lastSeen || null)
+    }
+
+    socket.on("connect", onConnect)
+    socket.on("disconnect", onDisconnect)
+    socket.on("sensor-data", onSensorData)
+    socket.on("sensor-status", onSensorStatus)
+
+    loadHistory()
     loadStatus()
-
-    const handleSensorData = (newData) => {
-      setData(prev => {
-        if (prev.some(item => item._id === newData._id)) return prev
-        return [newData, ...prev].slice(0, 50)
-      })
-      setLastUpdated(new Date())
-      setSensorOnline(true)
-      setLastSensorSeen(
-        newData.measurementTime || newData.time
-      )
-    }
-
-    const handleSensorStatus = (status) => {
-      setSensorOnline(status.online)
-      setLastSensorSeen(status.lastSeen)
-    }
-
-    const handleConnect = () => {
-      console.log("✅ Connected to server")
-    }
-
-    const handleDisconnect = () => {
-      console.log("❌ Disconnected from server")
-    }
-
-    socket.on("connect", handleConnect)
-    socket.on("disconnect", handleDisconnect)
-    socket.on("sensor-data", handleSensorData)
-    socket.on("sensor-status", handleSensorStatus)
+    loadLatest()
+    const timer = window.setInterval(() => {
+      loadLatest()
+      loadStatus()
+    }, UPDATE_INTERVAL)
 
     return () => {
-      socket.off("connect", handleConnect)
-      socket.off("disconnect", handleDisconnect)
-      socket.off("sensor-data", handleSensorData)
-      socket.off("sensor-status", handleSensorStatus)
-      clearInterval(refreshTimer)
-      clearInterval(statusTimer)
+      mounted = false
+      window.clearInterval(timer)
+      socket.off("connect", onConnect)
+      socket.off("disconnect", onDisconnect)
+      socket.off("sensor-data", onSensorData)
+      socket.off("sensor-status", onSensorStatus)
     }
   }, [])
 
-  const chronologicalData = [...data].reverse()
-  const formatSensorTime = (item) => item.timeLocal
-    ? item.timeLocal.slice(11, 19)
-    : new Date(item.time).toLocaleTimeString("vi-VN", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      hour12: false
-    })
-  const labels = chronologicalData.map(formatSensorTime)
-
-  const relativeValues = (field) => {
-    const values = chronologicalData.map(item => Number(item[field]) || 0)
-    const baseline = values[0] || 0
-    return values.map(value => value - baseline)
-  }
-
-  const createChart = (values, color = "#00bbdd") => ({
-    labels,
-    datasets: [{
-      data: values,
-      borderColor: color,
-      backgroundColor: "rgba(0, 0, 0, 0)",
-      borderWidth: 2,
-      tension: 0.3,
-      pointRadius: 0,
-      pointHoverRadius: 5
-    }]
+  const latest = data[0] || null
+  const chronologicalData = useMemo(() => [...data].reverse(), [data])
+  const labels = chronologicalData.map((item) => {
+    const timestamp = getTimestamp(item)
+    if (!timestamp) return `#${item.packetSeq ?? ""}`
+    const date = new Date(timestamp)
+    return Number.isNaN(date.getTime())
+      ? String(timestamp)
+      : date.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour12: false })
   })
 
-  const chartOptions = {
+  const chartData = (field, color, label) => ({
+    labels,
+    datasets: [{
+      label,
+      data: chronologicalData.map((item) => numberValue(item[field])),
+      borderColor: color,
+      backgroundColor: `${color}22`,
+      borderWidth: 2,
+      pointRadius: 2,
+      pointHoverRadius: 5,
+      tension: 0.25,
+      spanGaps: true,
+      fill: false,
+    }],
+  })
+
+  const chartOptions = (unit) => ({
     responsive: true,
-    maintainAspectRatio: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
     plugins: {
-      legend: { display: false }
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: (context) => `${formatValue(context.parsed.y, 5)} ${unit}`,
+        },
+      },
     },
     scales: {
       x: {
-        display: false,
-        grid: { display: false }
+        ticks: { color: "#8fa3bd", maxTicksLimit: 7 },
+        grid: { color: "rgba(148,163,184,0.08)" },
       },
       y: {
-        display: false,
-        grid: { display: false }
-      }
-    }
-  }
+        title: { display: true, text: unit, color: "#8fa3bd" },
+        ticks: { color: "#8fa3bd" },
+        grid: { color: "rgba(148,163,184,0.10)" },
+      },
+    },
+  })
+
+  const aiStatus = latest?.aiPredictionStatus || (numberValue(latest?.predictedPorePressureKpa) !== null ? "success" : "unavailable")
+  const aiOk = aiStatus === "success" || aiStatus === "ok" || aiStatus === "predicted"
+  const rawSoil = latest?.soilRawMean ?? latest?.soilRaw
+  const sampleCount = latest?.sampleCount
+  const packetTime = getTimestamp(latest)
 
   return (
-    <div className="app-container">
-      {/* Sidebar */}
+    <div className="app-shell">
       <aside className="sidebar">
-        <div className="logo-section">
-          <h2>ORCHESTRATED ENGINE</h2>
-          <p>Landslide Monitor</p>
-          <span className="version">AI-IOT NODE ALPHA</span>
+        <div className="brand">
+          <div className="brand-mark">LS</div>
+          <div>
+            <h2>LANDSLIDE</h2>
+            <p>IoT Monitoring System</p>
+          </div>
         </div>
 
+        <div className="sidebar-caption">WORKSPACE</div>
         <nav className="nav-menu">
-          <button 
-            className={`nav-item ${activePage === "dashboard" ? "active" : ""}`}
-            onClick={() => setActivePage("dashboard")}
-          >
-            <span className="icon">📊</span>
-            Dashboard
+          <button className={`nav-item ${activePage === "dashboard" ? "active" : ""}`} onClick={() => setActivePage("dashboard")}>
+            <span>▦</span> Tổng quan
           </button>
-          <button 
-            className={`nav-item ${activePage === "history" ? "active" : ""}`}
-            onClick={() => setActivePage("history")}
-          >
-            <span className="icon">📈</span>
-            History
+          <button className={`nav-item ${activePage === "history" ? "active" : ""}`} onClick={() => setActivePage("history")}>
+            <span>▤</span> Lịch sử dữ liệu
           </button>
         </nav>
 
-        <div className="sidebar-footer">
-          <button className="nav-item">
-            <span className="icon">💬</span>
-            Support
-          </button>
-          <button className="nav-item">
-            <span className="icon">📋</span>
-            Logs
-          </button>
+        <div className="sidebar-bottom">
+          <div className="connection-card">
+            <span className={`connection-dot ${serverConnected ? "online" : "offline"}`} />
+            <div>
+              <strong>{serverConnected ? "Backend connected" : "Backend disconnected"}</strong>
+              <small>{API_BASE}</small>
+            </div>
+          </div>
+          <p className="sidebar-footnote">Landslide early-warning research prototype</p>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="main-content">
+        <header className="topbar">
+          <div>
+            <div className="eyebrow">MONITORING / LIVE TELEMETRY</div>
+            <h1>{activePage === "dashboard" ? "Giám sát sạt lở đất" : "Lịch sử dữ liệu cảm biến"}</h1>
+            <p className="page-subtitle">Theo dõi độ ẩm đất, chuyển động và áp lực nước lỗ rỗng dự đoán.</p>
+          </div>
+          <div className={`device-status ${sensorOnline ? "is-online" : "is-offline"}`}>
+            <span className="status-pulse" />
+            {sensorOnline ? "SENSOR ONLINE" : "SENSOR OFFLINE"}
+          </div>
+        </header>
+
+        {loadError && <div className="notice warning">Không tải được lịch sử ban đầu: {loadError}. Dashboard vẫn tiếp tục nhận dữ liệu realtime nếu Backend hoạt động.</div>}
+
         {isLoading ? (
-          <div className="loading">Loading data...</div>
+          <div className="loading-panel">Đang tải dữ liệu cảm biến...</div>
         ) : (
           <>
-            {/* Header */}
-            <div className="header">
-              <div>
-                <h1>RAW SENSOR TELEMETRY</h1>
-                <p className="updated-time">
-                  <span className={sensorOnline ? "status-online" : "status-offline"}>
-                    {sensorOnline ? "● ONLINE" : "● OFFLINE"}
-                  </span>
-                  {lastSensorSeen
-                    ? ` Last sensor data: ${new Date(lastSensorSeen).toLocaleTimeString("vi-VN", {
-                      timeZone: "Asia/Ho_Chi_Minh",
-                      hour12: false
-                    })}`
-                    : " Waiting for sensor data..."}
-                  {lastUpdated && ` | Dashboard: ${lastUpdated.toLocaleTimeString()}`}
-                </p>
+            <section className="overview-strip">
+              <div className="overview-item">
+                <span className="overview-label">BẢN GHI MỚI NHẤT</span>
+                <strong>{latest ? `#${latest.packetSeq ?? "--"}` : "--"}</strong>
               </div>
-            </div>
+              <div className="overview-item">
+                <span className="overview-label">THỜI GIAN ĐO</span>
+                <strong className="overview-time">{formatTime(packetTime)}</strong>
+              </div>
+              <div className="overview-item">
+                <span className="overview-label">SỐ MẪU / CỬA SỔ</span>
+                <strong>{sampleCount ?? "--"} <small>samples</small></strong>
+              </div>
+              <div className="overview-item">
+                <span className="overview-label">AI VIRTUAL SENSOR</span>
+                <strong className={aiOk ? "text-success" : "text-warning"}>{aiOk ? "PREDICTED" : aiStatus.toUpperCase()}</strong>
+              </div>
+            </section>
 
-            {/* Data Cards */}
-            <div className="cards-grid">
-              {data[0] && (
-                <>
-                  {/* Temperature Card */}
-                  <div className="data-card">
-                    <div className="card-header">
-                      <span className="sensor-label">SENSOR: DHT30</span>
-                      <span className="card-icon">🌡️</span>
+            {activePage === "dashboard" ? (
+              <>
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div>
+                      <div className="eyebrow">KEY PARAMETERS</div>
+                      <h2>Chỉ số hiện tại</h2>
                     </div>
-                    <div className="card-title">Temperature</div>
-                    <div className="card-value">{data[0].temp?.toFixed(1)}<span className="unit">°C</span></div>
-                    <div className="card-status">
-                      <span>COLLECTED VALUE</span>
-                      <span className="status-badge">RAW</span>
-                    </div>
-                    <div className="mini-chart">
-                      {data.length > 1 && (
-                        <Line data={createChart(chronologicalData.map(d => d.temp), "#00ddaa")} options={chartOptions} />
-                      )}
-                    </div>
+                    <span className="section-note">Giá trị từ bản ghi mới nhất</span>
                   </div>
 
-                  {/* Air Pressure Card */}
-                  <div className="data-card">
-                    <div className="card-header">
-                      <span className="sensor-label">SENSOR: BMP380</span>
-                      <span className="card-icon">🔵</span>
-                    </div>
-                    <div className="card-title">Air Pressure</div>
-                    <div className="card-value">{data[0].pressure?.toFixed(1) || "1013.2"}<span className="unit">hPa</span></div>
-                    <div className="card-status">
-                      <span>COLLECTED VALUE</span>
-                      <span className="status-badge">RAW</span>
-                    </div>
-                    <div className="mini-chart">
-                      {data.length > 1 && (
-                        <Line data={createChart(chronologicalData.map(d => d.pressure || 1013), "#00bbdd")} options={chartOptions} />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Humidity Card */}
-                  <div className="data-card">
-                    <div className="card-header">
-                      <span className="sensor-label">SENSOR: DHT30</span>
-                      <span className="card-icon">💧</span>
-                    </div>
-                    <div className="card-title">Air Humidity</div>
-                    <div className="card-value">{data[0].hum?.toFixed(1) ?? "-"}<span className="unit">%</span></div>
-                    <div className="card-status">
-                      <span>COLLECTED VALUE</span>
-                      <span className="status-badge">RAW</span>
-                    </div>
-                    <div className="mini-chart">
-                      {data.length > 1 && (
-                        <Line data={createChart(chronologicalData.map(d => d.hum), "#bb77ff")} options={chartOptions} />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Soil Saturation Card */}
-                  <div className="data-card">
-                    <div className="card-header">
-                      <span className="sensor-label">MOISTURE PROBE</span>
-                      <span className="card-icon">💧</span>
-                    </div>
-
-                    <div className="card-title">Soil Moisture Raw</div>
-
-                    <div className="card-value">
-                      {data[0].soilRaw?.toFixed(0) ?? "-"}
-                      <span className="unit">ADC</span>
-                    </div>
-
-                    <div className="card-status">
-                      <span>COLLECTED VALUE</span>
-                      <span className="status-badge">RAW</span>
-                    </div>
-
-                    <div className="mini-chart">
-                      {data.length > 1 && (
-                        <Line
-                          data={createChart(
-                            chronologicalData.map(d => d.soilRaw ?? 0),
-                            "#ff9900"
+                  <div className="metric-grid">
+                    {METRICS.map((metric) => (
+                      <article className="metric-card" key={metric.key} style={{ "--metric-color": metric.color }}>
+                        <div className="metric-topline">
+                          <span className="metric-dot" />
+                          <span className="metric-description">{metric.description}</span>
+                        </div>
+                        <div className="metric-title">{metric.title}</div>
+                        <div className="metric-value">
+                          {formatValue(latest?.[metric.key], metric.digits)}
+                          <span>{metric.unit}</span>
+                        </div>
+                        <div className="metric-bottom">
+                          <span>{metric.key === "predictedPorePressureKpa" ? "AI ESTIMATION" : "SENSOR FEATURE"}</span>
+                          {metric.key === "predictedPorePressureKpa" && (
+                            <span className={`mini-state ${aiOk ? "good" : "pending"}`}>{aiOk ? "AI OK" : "NO RESULT"}</span>
                           )}
-                          options={chartOptions}
-                        />
-                      )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div>
+                      <div className="eyebrow">SOIL CONDITION</div>
+                      <h2>Dữ liệu cảm biến độ ẩm</h2>
                     </div>
                   </div>
-                </>
-              )}
-            </div>
+                  <div className="soil-panel">
+                    <div>
+                      <span className="panel-label">SOIL RAW MEAN</span>
+                      <strong>{formatValue(rawSoil, 0)} <small>ADC</small></strong>
+                      <p>Giá trị ADC trung bình đọc từ cảm biến độ ẩm điện dung.</p>
+                    </div>
+                    <div className="soil-divider" />
+                    <div>
+                      <span className="panel-label">CALIBRATED SOIL MOISTURE</span>
+                      <strong>{formatValue(latest?.soilMoistureRelativePct, 2)} <small>%</small></strong>
+                      <p>Độ ẩm đã hiệu chuẩn, được gửi sang AI để dự đoán PWP.</p>
+                    </div>
+                    <div className="soil-divider" />
+                    <div>
+                      <span className="panel-label">PREDICTED PORE PRESSURE</span>
+                      <strong>{formatValue(latest?.predictedPorePressureKpa, 4)} <small>kPa</small></strong>
+                      <p>Ước lượng từ mô hình AI; không phải số đo trực tiếp bằng cảm biến PWP.</p>
+                    </div>
+                  </div>
+                </section>
 
-            {/* Raw accelerometer and gyroscope data */}
-            <div className="analysis-section">
-              <div className="section-header">
-                <h2>Motion Sensor Data</h2>
-                <span className="live-indicator">
-                  <span className="pulse"></span> LIVE DATA STREAM
-                  <span className="steady-icon">⚙️</span>
-                </span>
-              </div>
-              
-              <h3 className="sensor-group-title">Accelerometer (ax, ay, az)</h3>
-              <div className="vibration-data">
-                {data[0] && (
-                  <>
-                    <div className="vibration-axis">
-                      <span className="axis-label">AX</span>
-                      <span className="axis-value">{data[0].ax?.toFixed(2) ?? "-"}</span>
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div>
+                      <div className="eyebrow">TIME SERIES</div>
+                      <h2>Diễn biến theo thời gian</h2>
                     </div>
-                    <div className="vibration-axis">
-                      <span className="axis-label">AY</span>
-                      <span className="axis-value">{data[0].ay?.toFixed(2) ?? "-"}</span>
-                    </div>
-                    <div className="vibration-axis">
-                      <span className="axis-label">AZ</span>
-                      <span className="axis-value">{data[0].az?.toFixed(2) ?? "-"}</span>
-                    </div>
-                  </>
-                )}
-              </div>
+                    <span className="section-note">Tối đa {MAX_POINTS} bản ghi gần nhất</span>
+                  </div>
+                  <div className="chart-grid">
+                    <article className="chart-card">
+                      <div className="chart-card-heading"><h3>Độ ẩm đất</h3><span>%</span></div>
+                      <div className="chart-area"><Line data={chartData("soilMoistureRelativePct", "#38bdf8", "Độ ẩm đất")} options={chartOptions("%")} /></div>
+                    </article>
+                    <article className="chart-card">
+                      <div className="chart-card-heading"><h3>Áp lực nước lỗ rỗng dự đoán</h3><span>kPa</span></div>
+                      <div className="chart-area"><Line data={chartData("predictedPorePressureKpa", "#a78bfa", "PWP dự đoán")} options={chartOptions("kPa")} /></div>
+                    </article>
+                    <article className="chart-card">
+                      <div className="chart-card-heading"><h3>RMS gia tốc động</h3><span>g</span></div>
+                      <div className="chart-area"><Line data={chartData("dynamic_rms_g", "#fbbf24", "Dynamic RMS")} options={chartOptions("g")} /></div>
+                    </article>
+                    <article className="chart-card">
+                      <div className="chart-card-heading"><h3>RMS vận tốc góc</h3><span>°/s</span></div>
+                      <div className="chart-area"><Line data={chartData("gyro_rms_deg_s", "#22d3ee", "Gyro RMS")} options={chartOptions("°/s")} /></div>
+                    </article>
+                  </div>
+                </section>
 
-              <h3 className="sensor-group-title">Gyroscope (gx, gy, gz)</h3>
-              <div className="vibration-data">
-                {data[0] && (
-                  <>
-                    <div className="vibration-axis">
-                      <span className="axis-label">GX</span>
-                      <span className="axis-value">{data[0].gx?.toFixed(2) ?? "-"}</span>
-                    </div>
-                    <div className="vibration-axis">
-                      <span className="axis-label">GY</span>
-                      <span className="axis-value">{data[0].gy?.toFixed(2) ?? "-"}</span>
-                    </div>
-                    <div className="vibration-axis">
-                      <span className="axis-label">GZ</span>
-                      <span className="axis-value">{data[0].gz?.toFixed(2) ?? "-"}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="chart-block">
-                <div className="chart-title">Accelerometer variation from first sample</div>
-                {data.length > 1 && (
-                  <Line 
-                    data={{
-                      labels,
-                      datasets: [
-                        {
-                          label: "AX",
-                          data: relativeValues("ax"),
-                          borderColor: "#00ddff",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        },
-                        {
-                          label: "AY",
-                          data: relativeValues("ay"),
-                          borderColor: "#00dd88",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        },
-                        {
-                          label: "AZ",
-                          data: relativeValues("az"),
-                          borderColor: "#ff99ff",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        },
-                      ]
-                    }}
-                    options={{
-                      responsive: true,
-                      maintainAspectRatio: true,
-                      plugins: {
-                        legend: {
-                          display: true,
-                          labels: { color: "#e0e0e0", boxWidth: 12 }
-                        }
-                      },
-                      scales: {
-                        x: {
-                          display: false,
-                          grid: { display: false }
-                        },
-                        y: {
-                          display: true,
-                          ticks: { color: "#8f9bbd" },
-                          grid: { color: "rgba(143, 155, 189, 0.12)" }
-                        }
-                      }
-                    }}
-                  />
-                )}
-              </div>
-
-              <div className="chart-block">
-                <div className="chart-title">Gyroscope variation from first sample</div>
-                {data.length > 1 && (
-                  <Line
-                    data={{
-                      labels,
-                      datasets: [
-                        {
-                          label: "GX",
-                          data: relativeValues("gx"),
-                          borderColor: "#ff9900",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        },
-                        {
-                          label: "GY",
-                          data: relativeValues("gy"),
-                          borderColor: "#ff5577",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        },
-                        {
-                          label: "GZ",
-                          data: relativeValues("gz"),
-                          borderColor: "#bb77ff",
-                          backgroundColor: "rgba(0, 0, 0, 0)",
-                          borderWidth: 2,
-                          tension: 0.3,
-                          pointRadius: 0
-                        }
-                      ]
-                    }}
-                    options={{
-                      responsive: true,
-                      maintainAspectRatio: true,
-                      plugins: {
-                        legend: {
-                          display: true,
-                          labels: { color: "#e0e0e0", boxWidth: 12 }
-                        }
-                      },
-                      scales: {
-                        x: {
-                          display: false,
-                          grid: { display: false }
-                        },
-                        y: {
-                          display: true,
-                          ticks: { color: "#8f9bbd" },
-                          grid: { color: "rgba(143, 155, 189, 0.12)" }
-                        }
-                      }
-                    }}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Export Report Button */}
-            {/* <button className="export-btn">EXPORT REPORT</button> */}
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div><div className="eyebrow">LATEST PACKET</div><h2>Thông tin gói dữ liệu</h2></div>
+                  </div>
+                  <div className="packet-panel">
+                    <div><span>Schema</span><strong>{latest?.schema || "--"}</strong></div>
+                    <div><span>Packet sequence</span><strong>{latest?.packetSeq ?? "--"}</strong></div>
+                    <div><span>Window start (ms)</span><strong>{latest?.windowStartMillis ?? "--"}</strong></div>
+                    <div><span>Window end (ms)</span><strong>{latest?.windowEndMillis ?? "--"}</strong></div>
+                    <div><span>AI model</span><strong>{latest?.aiModelName || "--"}</strong></div>
+                    <div><span>AI predicted at</span><strong>{formatTime(latest?.aiPredictedAt)}</strong></div>
+                    {latest?.aiError && <div className="packet-error"><span>AI error</span><strong>{latest.aiError}</strong></div>}
+                  </div>
+                </section>
+              </>
+            ) : (
+              <section className="section-block">
+                <div className="section-heading">
+                  <div><div className="eyebrow">DATA LOG</div><h2>Các bản ghi gần đây</h2></div>
+                  <span className="section-note">{data.length} bản ghi đang hiển thị</span>
+                </div>
+                <div className="table-wrap">
+                  <table className="history-table">
+                    <thead>
+                      <tr>
+                        <th>Thời gian</th>
+                        <th>Seq</th>
+                        <th>Độ ẩm (%)</th>
+                        <th>PWP AI (kPa)</th>
+                        <th>Acc mean (g)</th>
+                        <th>Dynamic RMS (g)</th>
+                        <th>Variance (m/s⁴)</th>
+                        <th>Gyro RMS (°/s)</th>
+                        <th>Tilt (°)</th>
+                        <th>AI status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.map((item) => {
+                        const status = item.aiPredictionStatus || (numberValue(item.predictedPorePressureKpa) !== null ? "success" : "unavailable")
+                        return (
+                          <tr key={getId(item)}>
+                            <td>{formatTime(getTimestamp(item))}</td>
+                            <td>{item.packetSeq ?? "--"}</td>
+                            <td>{formatValue(item.soilMoistureRelativePct, 2)}</td>
+                            <td>{formatValue(item.predictedPorePressureKpa, 4)}</td>
+                            <td>{formatValue(item.acc_magnitude_mean_g, 5)}</td>
+                            <td>{formatValue(item.dynamic_rms_g, 5)}</td>
+                            <td>{formatValue(item.dynamic_variance_m_s4, 6)}</td>
+                            <td>{formatValue(item.gyro_rms_deg_s, 5)}</td>
+                            <td>{formatValue(item.tilt_reference_mean_deg, 3)}</td>
+                            <td><span className={`table-status ${status === "success" ? "good" : "pending"}`}>{status}</span></td>
+                          </tr>
+                        )
+                      })}
+                      {data.length === 0 && <tr><td colSpan="10" className="empty-row">Chưa có dữ liệu cảm biến.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+            <footer className="page-footer">
+              <span>Last sensor packet: {formatTime(lastSensorSeen)}</span>
+              <span>Backend: {serverConnected ? "Connected" : "Disconnected"}</span>
+            </footer>
           </>
         )}
       </main>

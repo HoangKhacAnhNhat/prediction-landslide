@@ -1,25 +1,3 @@
-/*
- * ESP32 SENDER: MPU6050 + capacitive soil moisture + LoRa E32
- * Data contract aligned to module_4_motion_model.py (M4-A2):
- *   FS_HZ = 10 Hz, WINDOW_SEC = 10 s, 100 samples/window.
- *   acc_magnitude_mean_g, dynamic_rms_g,
- *   dynamic_variance_m_s4, gyro_rms_deg_s,
- *   tilt_reference_mean_deg.
- *
- * RAW data is streamed as CSV over USB Serial at 115200 baud.
- * One FEATURE packet is transmitted over LoRa at the end of each 10 s window.
- *
- * IMPORTANT:
- * - Install MPU6050 with the same orientation throughout calibration and test.
- * - Keep the rig stationary for the 5 s startup calibration.
- * - The real-data gravity estimate below is causal EMA. M4 simulation currently
- *   uses its known tilt_reference_deg as an ideal gravity estimate. For strict
- *   numerical comparability, use the same gravity-estimation algorithm in the
- *   Python simulation before training/evaluating on real data.
- * - Soil moisture mapping below is the existing relative 0-35% table, not a
- *   laboratory-calibrated VWC measurement.
- */
-
 #include <Wire.h>
 #include <math.h>
 #include "LoRa_E32.h"
@@ -33,7 +11,7 @@
 static const uint32_t SAMPLE_RATE_HZ = 10;
 static const uint32_t SAMPLE_INTERVAL_US = 100000UL;
 static const uint16_t WINDOW_SAMPLES = 100;
-static const uint32_t CALIBRATION_SAMPLES = 50; // 5 seconds at 10 Hz
+static const uint32_t CALIBRATION_SAMPLES = 600; // 60 seconds at 10 Hz
 static const float GRAVITY_EMA_ALPHA = 0.08f;
 
 LoRa_E32 e32(&Serial2, 255, 32, 33);
@@ -131,35 +109,96 @@ bool readMPURaw(RawSample &s) {
 }
 
 void calibrateAtRest() {
-  Serial.println(F("CALIBRATION: keep the sensor completely still for 5 seconds."));
+  Serial.println();
+  Serial.println(F("=== MPU6050 REST CALIBRATION ==="));
+  Serial.println(F("Keep the sensor fixed in the soil. Do not touch the rig."));
+  Serial.println(F("Calibration duration: 60 seconds, 600 samples at 10 Hz."));
+  Serial.println(F("Collecting..."));
+
   double axSum = 0, aySum = 0, azSum = 0;
   double gxSum = 0, gySum = 0, gzSum = 0;
+  double gxSqSum = 0, gySqSum = 0, gzSqSum = 0;
   uint32_t good = 0;
-  for (uint32_t i = 0; i < CALIBRATION_SAMPLES; ++i) {
-    RawSample s{};
-    while (!readMPURaw(s)) delay(2);
-    axSum += (s.axRaw / ACC_LSB_PER_G) * G0;
-    aySum += (s.ayRaw / ACC_LSB_PER_G) * G0;
-    azSum += (s.azRaw / ACC_LSB_PER_G) * G0;
-    gxSum += s.gxRaw / GYRO_LSB_PER_DPS;
-    gySum += s.gyRaw / GYRO_LSB_PER_DPS;
-    gzSum += s.gzRaw / GYRO_LSB_PER_DPS;
-    ++good;
-    delay(100);
-  }
-  if (good == 0) return;
-  gravityX = (float)(axSum / good);
-  gravityY = (float)(aySum / good);
-  gravityZ = (float)(azSum / good);
-  gyroBiasX = (float)(gxSum / good);
-  gyroBiasY = (float)(gySum / good);
-  gyroBiasZ = (float)(gzSum / good);
-  initialTiltDeg = atan2f(gravityX, gravityZ) * 180.0f / PI;
-  gravityInitialized = true;
-  Serial.printf("CALIBRATION_DONE,gyro_bias_dps,%.5f,%.5f,%.5f,gravity_m_s2,%.5f,%.5f,%.5f\n",
-                gyroBiasX, gyroBiasY, gyroBiasZ, gravityX, gravityY, gravityZ);
-}
 
+  const uint32_t intervalUs = 100000UL;
+  uint32_t nextUs = micros();
+
+  while (good < CALIBRATION_SAMPLES) {
+    while ((int32_t)(micros() - nextUs) < 0) {
+      delayMicroseconds(100);
+    }
+    nextUs += intervalUs;
+
+    RawSample s{};
+    if (!readMPURaw(s)) {
+      Serial.println(F("CALIBRATION_READ_ERROR; retrying sample"));
+      continue;
+    }
+
+    const double axG = (double)s.axRaw / ACC_LSB_PER_G;
+    const double ayG = (double)s.ayRaw / ACC_LSB_PER_G;
+    const double azG = (double)s.azRaw / ACC_LSB_PER_G;
+    const double gxDps = (double)s.gxRaw / GYRO_LSB_PER_DPS;
+    const double gyDps = (double)s.gyRaw / GYRO_LSB_PER_DPS;
+    const double gzDps = (double)s.gzRaw / GYRO_LSB_PER_DPS;
+
+    axSum += axG * G0;
+    aySum += ayG * G0;
+    azSum += azG * G0;
+
+    gxSum += gxDps;
+    gySum += gyDps;
+    gzSum += gzDps;
+
+    gxSqSum += gxDps * gxDps;
+    gySqSum += gyDps * gyDps;
+    gzSqSum += gzDps * gzDps;
+
+    ++good;
+
+    if (good % 60 == 0) {
+      Serial.printf("CALIBRATION_PROGRESS,%lu/%lu samples\n",
+                    (unsigned long)good,
+                    (unsigned long)CALIBRATION_SAMPLES);
+    }
+  }
+
+  const double n = (double)good;
+  gyroBiasX = (float)(gxSum / n);
+  gyroBiasY = (float)(gySum / n);
+  gyroBiasZ = (float)(gzSum / n);
+
+  // Keep the measured gravity vector. Do NOT subtract the full accelerometer
+  // mean as an offset: in this fixed orientation it contains real gravity.
+  gravityX = (float)(axSum / n);
+  gravityY = (float)(aySum / n);
+  gravityZ = (float)(azSum / n);
+
+  const double gxVar = fmax(0.0, gxSqSum / n - (gxSum / n) * (gxSum / n));
+  const double gyVar = fmax(0.0, gySqSum / n - (gySum / n) * (gySum / n));
+  const double gzVar = fmax(0.0, gzSqSum / n - (gzSum / n) * (gzSum / n));
+
+  const float gravityMagnitude = sqrtf(
+      gravityX * gravityX + gravityY * gravityY + gravityZ * gravityZ);
+  initialTiltDeg = atan2f(gravityX, gravityZ) * 180.0f / PI;
+
+  gravityInitialized = true;
+
+  Serial.println(F("CALIBRATION_RESULT"));
+  Serial.printf("CALIBRATION_SAMPLES,%lu\n", (unsigned long)good);
+  Serial.printf("GYRO_BIAS_DPS,%.6f,%.6f,%.6f\n",
+                gyroBiasX, gyroBiasY, gyroBiasZ);
+  Serial.printf("GYRO_NOISE_STD_DPS,%.6f,%.6f,%.6f\n",
+                sqrt(gxVar), sqrt(gyVar), sqrt(gzVar));
+  Serial.printf("ACC_GRAVITY_BASELINE_M_S2,%.6f,%.6f,%.6f\n",
+                gravityX, gravityY, gravityZ);
+  Serial.printf("ACC_GRAVITY_MAGNITUDE_G,%.6f\n",
+                gravityMagnitude / G0);
+  Serial.printf("INITIAL_TILT_REFERENCE_DEG,%.6f\n", initialTiltDeg);
+  Serial.println(F("CALIBRATION_DONE"));
+  Serial.println(F("Note: accelerometer bias cannot be separated from gravity with one fixed orientation."));
+  Serial.println(F("The 3-axis gravity baseline is retained; gyro bias is subtracted from all later samples."));
+}
 void printRawCsvHeader() {
   Serial.println(F("record_type,window_seq,sample_index,sample_ms,ax_raw,ay_raw,az_raw,gx_raw,gy_raw,gz_raw,soil_raw,ax_m_s2,ay_m_s2,az_m_s2,gx_dps,gy_dps,gz_dps,gravity_x,gravity_y,gravity_z,dyn_x_m_s2,dyn_y_m_s2,dyn_z_m_s2,acc_magnitude_g,dynamic_magnitude_m_s2,gyro_magnitude_dps,tilt_relative_deg"));
 }
@@ -275,7 +314,7 @@ void setup() {
   printRawCsvHeader();
   windowStartMillis = millis();
   nextSampleUs = micros() + SAMPLE_INTERVAL_US;
-  Serial.printf("CONFIG,fs_hz,%lu,window_sec,%u,samples_per_window,%u,gravity_ema_alpha,%.3f\n",
+  Serial.printf("CONFIG,fs_hz,%lu,window_sec,%u,samples_per_window,%u,calibration_sec,60,gravity_ema_alpha,%.3f\n",
                 (unsigned long)SAMPLE_RATE_HZ, WINDOW_SAMPLES / SAMPLE_RATE_HZ,
                 WINDOW_SAMPLES, GRAVITY_EMA_ALPHA);
 }
