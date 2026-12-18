@@ -1,0 +1,8 @@
+# Chạy dịch vụ (ai_service.py, suction_calib.model): chỉ cần numpy
+numpy>=1.24
+# Các bước hiệu chỉnh (fit): thêm scipy; vẽ hình: matplotlib; test: pytest
+scipy>=1.10
+matplotlib>=3.7
+pytest>=7
+# Tùy chọn, bước dự phòng thành phần hạt: Rosetta 3 (không cài thì dùng bảng Carsel & Parrish 1988)
+# rosetta-soil>=0.3
