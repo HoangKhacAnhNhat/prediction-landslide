@@ -31,8 +31,15 @@ const SensorSchema = new mongoose.Schema({
   soilMoisture: Number,
   soilMoistureRelativePct: Number,
 
-  // AI Virtual PWP Sensor result
+  // Ước lượng suction từ SWCC (suction_calib). predictedPorePressureKpa giữ tên cũ:
+  // = áp lực mao dẫn ước lượng, kPa, <= 0 (âm = đất đang hút). Không phải áp lực nước lỗ rỗng đo được.
   predictedPorePressureKpa: { type: Number, default: null },
+  suctionKpa: { type: Number, default: null },
+  vwcEstimatedPct: { type: Number, default: null },
+  vwcSource: { type: String, default: null },
+  estimateLabel: { type: String, default: null },
+  estimateFlags: { type: [String], default: [] },
+  estimateBand90Kpa: { type: [Number], default: undefined },
   aiPredictionStatus: { type: String, default: "pending" },
   aiModelName: { type: String, default: null },
   aiPredictedAt: { type: Date, default: null },
@@ -94,14 +101,14 @@ function validate(data) {
   return fields.every(k => validNumber(data[k]));
 }
 
-async function predictPwp(soilMoisturePercent) {
+async function predictPwp(soilMoisturePercent, soilRawAdc) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
   try {
     const response = await fetch(`${AI_SERVICE_URL}/predict`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ soil_moisture_percent: soilMoisturePercent }),
+      body: JSON.stringify({ soil_moisture_percent: soilMoisturePercent, soil_raw_adc: soilRawAdc }),
       signal: controller.signal
     });
 
@@ -109,9 +116,9 @@ async function predictPwp(soilMoisturePercent) {
     if (!response.ok) {
       throw new Error(result.detail || result.error || `AI service HTTP ${response.status}`);
     }
-    if (!validNumber(result.predicted_pore_pressure_kpa) ||
-        result.predicted_pore_pressure_kpa < 0) {
-      throw new Error("AI service returned an invalid PWP prediction");
+    // suction_calib trả số <= 0 (âm = suction); không còn chặn số âm.
+    if (!validNumber(result.predicted_pore_pressure_kpa)) {
+      throw new Error("AI service returned an invalid suction estimate");
     }
     return result;
   } finally {
@@ -211,7 +218,7 @@ app.post("/api/sensor", async (req, res) => {
     let aiError = null;
 
     try {
-      aiResult = await predictPwp(calibratedSoilMoisture);
+      aiResult = await predictPwp(calibratedSoilMoisture, data.soilRawMean);
       aiPredictionStatus = "success";
       console.log(
         `AI_PWP_PREDICTED: seq=${data.packetSeq}, moisture=${calibratedSoilMoisture}, pwp=${aiResult.predicted_pore_pressure_kpa} kPa`
@@ -235,6 +242,12 @@ app.post("/api/sensor", async (req, res) => {
         ? aiResult.predicted_pore_pressure_kpa
         : null,
       aiPredictionStatus,
+      suctionKpa: aiResult && validNumber(aiResult.suction_kpa) ? aiResult.suction_kpa : null,
+      vwcEstimatedPct: aiResult && validNumber(aiResult.vwc_percent) ? aiResult.vwc_percent : null,
+      vwcSource: aiResult ? (aiResult.vwc_source || null) : null,
+      estimateLabel: aiResult ? (aiResult.estimate_label || null) : null,
+      estimateFlags: aiResult && Array.isArray(aiResult.flags) ? aiResult.flags : [],
+      estimateBand90Kpa: aiResult && Array.isArray(aiResult.band_90_kpa) ? aiResult.band_90_kpa : undefined,
       aiModelName: aiResult ? (aiResult.model_name || "module_07_virtual_pwp") : null,
       aiPredictedAt: aiResult ? new Date() : null,
       aiError,

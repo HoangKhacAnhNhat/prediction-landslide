@@ -14,15 +14,15 @@ const METRICS = [
     key: "soilMoistureRelativePct",
     title: "Độ ẩm đất",
     unit: "%",
-    description: "Giá trị đã hiệu chuẩn từ cảm biến",
+    description: "% tương đối của firmware (bảng ADC chưa hiệu chỉnh với đất)",
     color: "#38bdf8",
     digits: 2,
   },
   {
     key: "predictedPorePressureKpa",
-    title: "Áp lực nước lỗ rỗng",
+    title: "Áp lực mao dẫn ước lượng",
     unit: "kPa",
-    description: "Giá trị dự đoán bởi AI Virtual Sensor",
+    description: "Từ đường cong giữ nước (SWCC); âm = đất đang hút; không phải số đo",
     color: "#a78bfa",
     digits: 4,
   },
@@ -350,7 +350,7 @@ function App() {
                           <span>{metric.unit}</span>
                         </div>
                         <div className="metric-bottom">
-                          <span>{metric.key === "predictedPorePressureKpa" ? "AI ESTIMATION" : "SENSOR FEATURE"}</span>
+                          <span>{metric.key === "predictedPorePressureKpa" ? "ƯỚC LƯỢNG" : "SENSOR FEATURE"}</span>
                           {metric.key === "predictedPorePressureKpa" && (
                             <span className={`mini-state ${aiOk ? "good" : "pending"}`}>{aiOk ? "AI OK" : "NO RESULT"}</span>
                           )}
@@ -377,13 +377,13 @@ function App() {
                     <div>
                       <span className="panel-label">CALIBRATED SOIL MOISTURE</span>
                       <strong>{formatValue(latest?.soilMoistureRelativePct, 2)} <small>%</small></strong>
-                      <p>Độ ẩm đã hiệu chuẩn, được gửi sang AI để dự đoán PWP.</p>
+                      <p>% của firmware, chưa hiệu chỉnh; dịch vụ ước lượng dùng ADC thô đã hiệu chỉnh sấy mẫu.</p>
                     </div>
                     <div className="soil-divider" />
                     <div>
-                      <span className="panel-label">PREDICTED PORE PRESSURE</span>
+                      <span className="panel-label">ESTIMATED MATRIC POTENTIAL</span>
                       <strong>{formatValue(latest?.predictedPorePressureKpa, 4)} <small>kPa</small></strong>
-                      <p>Ước lượng từ mô hình AI; không phải số đo trực tiếp bằng cảm biến PWP.</p>
+                      <p>Ước lượng từ độ ẩm qua đường cong giữ nước (âm = hút); không phải áp lực nước lỗ rỗng đo được.</p>
                     </div>
                   </div>
                 </section>
@@ -402,8 +402,8 @@ function App() {
                       <div className="chart-area"><Line data={chartData("soilMoistureRelativePct", "#38bdf8", "Độ ẩm đất")} options={chartOptions("%")} /></div>
                     </article>
                     <article className="chart-card">
-                      <div className="chart-card-heading"><h3>Áp lực nước lỗ rỗng dự đoán</h3><span>kPa</span></div>
-                      <div className="chart-area"><Line data={chartData("predictedPorePressureKpa", "#a78bfa", "PWP dự đoán")} options={chartOptions("kPa")} /></div>
+                      <div className="chart-card-heading"><h3>Áp lực mao dẫn ước lượng (âm = hút)</h3><span>kPa</span></div>
+                      <div className="chart-area"><Line data={chartData("predictedPorePressureKpa", "#a78bfa", "Áp lực mao dẫn ước lượng")} options={chartOptions("kPa")} /></div>
                     </article>
                     <article className="chart-card">
                       <div className="chart-card-heading"><h3>RMS gia tốc động</h3><span>g</span></div>
@@ -444,7 +444,7 @@ function App() {
                         <th>Thời gian</th>
                         <th>Seq</th>
                         <th>Độ ẩm (%)</th>
-                        <th>PWP AI (kPa)</th>
+                        <th>Mao dẫn ước lượng (kPa)</th>
                         <th>Acc mean (g)</th>
                         <th>Dynamic RMS (g)</th>
                         <th>Variance (m/s⁴)</th>
