@@ -14,6 +14,9 @@ static const uint16_t WINDOW_SAMPLES = 100;
 static const uint32_t CALIBRATION_SAMPLES = 600; // 60 seconds at 10 Hz
 static const float GRAVITY_EMA_ALPHA = 0.08f;
 
+// Set to 1 only when raw per-sample CSV logging is specifically needed.
+#define ENABLE_RAW_CSV 0
+
 LoRa_E32 e32(&Serial2, 255, 32, 33);
 
 // Must exactly match the receiver structure.
@@ -64,23 +67,19 @@ float gravityX = 0, gravityY = 0, gravityZ = G0;
 float initialTiltDeg = 0;
 bool gravityInitialized = false;
 
-// ---------- Soil calibration: preserved from the uploaded sender sketch ----------
+// ---------- Relative soil-moisture calibration (provisional) ----------
+// These are ADC endpoints selected for the current preliminary calibration.
+// DRY = 2377, SATURATED = 1620. This is NOT absolute VWC.
+static const float ADC_DRY = 2377.0f;
+static const float ADC_SAT = 1620.0f;
+
 float calibrateSoilMoistureRelative(uint16_t raw) {
-  const float rawTable[] = {862.04f, 995.00f, 1113.62f, 1435.30f,
-                            1645.31f, 1782.69f, 2029.05f, 2227.25f};
-  const float moistureTable[] = {35.0f, 30.0f, 25.0f, 20.0f,
-                                 15.0f, 10.0f, 5.0f, 0.0f};
-  const int n = 8;
-  if (raw <= rawTable[0]) return 35.0f;
-  if (raw >= rawTable[n - 1]) return 0.0f;
-  for (int i = 0; i < n - 1; ++i) {
-    if (raw >= rawTable[i] && raw <= rawTable[i + 1]) {
-      return moistureTable[i] + (raw - rawTable[i]) *
-        (moistureTable[i + 1] - moistureTable[i]) /
-        (rawTable[i + 1] - rawTable[i]);
-    }
-  }
-  return NAN;
+  float moisture = (ADC_DRY - (float)raw) /
+                   (ADC_DRY - ADC_SAT) * 100.0f;
+
+  if (moisture < 0.0f) moisture = 0.0f;
+  if (moisture > 100.0f) moisture = 100.0f;
+  return moisture;
 }
 
 bool writeMPURegister(uint8_t reg, uint8_t value) {
@@ -297,6 +296,7 @@ void setup() {
   analogSetPinAttenuation(SOIL_PIN, ADC_11db);
 
   Serial.println(F("ESP32 SENDER - MPU6050 + SOIL + LoRa E32"));
+  Serial.println(F("SOIL_CALIBRATION,DRY_ADC=2377,SAT_ADC=1620,TYPE=RELATIVE"));
   if (!writeMPURegister(0x6B, 0x00)) {
     Serial.println(F("ERROR: MPU6050 not responding"));
     while (true) delay(1000);
@@ -311,12 +311,14 @@ void setup() {
   else Serial.println(F("LoRa E32 ready"));
 
   calibrateAtRest();
+  #if ENABLE_RAW_CSV
   printRawCsvHeader();
+  #endif
   windowStartMillis = millis();
   nextSampleUs = micros() + SAMPLE_INTERVAL_US;
-  Serial.printf("CONFIG,fs_hz,%lu,window_sec,%u,samples_per_window,%u,calibration_sec,60,gravity_ema_alpha,%.3f\n",
+  Serial.printf("CONFIG,fs_hz,%lu,window_sec,%u,samples_per_window,%u,calibration_sec,60,gravity_ema_alpha,%.3f,raw_csv,%d\n",
                 (unsigned long)SAMPLE_RATE_HZ, WINDOW_SAMPLES / SAMPLE_RATE_HZ,
-                WINDOW_SAMPLES, GRAVITY_EMA_ALPHA);
+                WINDOW_SAMPLES, GRAVITY_EMA_ALPHA, ENABLE_RAW_CSV);
 }
 
 void loop() {
@@ -335,7 +337,9 @@ void loop() {
   }
   if (windowIndex == 0) windowStartMillis = s.sampleMillis;
   windowBuf[windowIndex] = s;
+  #if ENABLE_RAW_CSV
   printRawCsv(s, windowIndex);
+  #endif
   windowIndex++;
   if (windowIndex >= WINDOW_SAMPLES) transmitFeatureWindow();
 }

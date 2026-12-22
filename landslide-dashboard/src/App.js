@@ -14,55 +14,55 @@ const METRICS = [
     key: "soilMoistureRelativePct",
     title: "Độ ẩm đất",
     unit: "%",
-    description: "Giá trị đã hiệu chuẩn từ cảm biến",
+    description: "Độ ẩm tương đối theo hiệu chuẩn hai điểm ADC",
     color: "#38bdf8",
     digits: 2,
   },
   {
     key: "predictedPorePressureKpa",
-    title: "Áp lực nước lỗ rỗng",
+    title: "Áp lực nước lỗ rỗng dự đoán (AI)",
     unit: "kPa",
-    description: "Giá trị dự đoán bởi AI Virtual Sensor",
+    description: "Giá trị ước lượng từ cảm biến ảo AI",
     color: "#a78bfa",
     digits: 4,
   },
   {
     key: "acc_magnitude_mean_g",
-    title: "Gia tốc tổng hợp trung bình",
+    title: "Độ lớn gia tốc trung bình",
     unit: "g",
-    description: "Mean acceleration magnitude",
+    description: "Trung bình độ lớn gia tốc",
     color: "#34d399",
     digits: 5,
   },
   {
     key: "dynamic_rms_g",
-    title: "RMS gia tốc động",
+    title: "RMS gia tốc dao động",
     unit: "g",
-    description: "Dynamic acceleration RMS",
+    description: "RMS thành phần gia tốc động",
     color: "#fbbf24",
     digits: 5,
   },
   {
     key: "dynamic_variance_m_s4",
-    title: "Phương sai gia tốc động",
+    title: "Phương sai gia tốc dao động",
     unit: "m/s⁴",
-    description: "Dynamic acceleration variance",
+    description: "Mức phân tán gia tốc động",
     color: "#fb7185",
     digits: 6,
   },
   {
     key: "gyro_rms_deg_s",
-    title: "RMS vận tốc góc",
+    title: "RMS vận tốc góc con quay",
     unit: "°/s",
-    description: "Gyroscope RMS",
+    description: "RMS dữ liệu con quay hồi chuyển",
     color: "#22d3ee",
     digits: 5,
   },
   {
     key: "tilt_reference_mean_deg",
-    title: "Góc nghiêng tham chiếu",
+    title: "Góc nghiêng trung bình",
     unit: "°",
-    description: "Mean reference tilt",
+    description: "Góc nghiêng tham chiếu trung bình",
     color: "#c084fc",
     digits: 3,
   },
@@ -98,7 +98,7 @@ const formatTime = (value) => {
 }
 
 const getId = (item) =>
-  item?._id || `${item?.schema || "sensor"}-${item?.packetSeq}-${item?.windowStartMillis}`
+  item?._id || `${item?.schema || item?.dataType || "sensor"}-${item?.packetSeq}-${item?.windowStartMillis ?? ""}`
 
 function App() {
   const [data, setData] = useState([])
@@ -292,7 +292,7 @@ function App() {
         <header className="topbar">
           <div>
             <div className="eyebrow">MONITORING / LIVE TELEMETRY</div>
-            <h1>{activePage === "dashboard" ? "Giám sát sạt lở đất" : "Lịch sử dữ liệu cảm biến"}</h1>
+            <h1>{activePage === "dashboard" ? "Giám sát mô hình sạt lở đất" : "Lịch sử đo đạc cảm biến"}</h1>
             <p className="page-subtitle">Theo dõi độ ẩm đất, chuyển động và áp lực nước lỗ rỗng dự đoán.</p>
           </div>
           <div className={`device-status ${sensorOnline ? "is-online" : "is-offline"}`}>
@@ -403,7 +403,7 @@ function App() {
                     </article>
                     <article className="chart-card">
                       <div className="chart-card-heading"><h3>Áp lực nước lỗ rỗng dự đoán</h3><span>kPa</span></div>
-                      <div className="chart-area"><Line data={chartData("predictedPorePressureKpa", "#a78bfa", "PWP dự đoán")} options={chartOptions("kPa")} /></div>
+                      <div className="chart-area"><Line data={chartData("predictedPorePressureKpa", "#a78bfa", "PWP AI dự đoán")} options={chartOptions("kPa")} /></div>
                     </article>
                     <article className="chart-card">
                       <div className="chart-card-heading"><h3>RMS gia tốc động</h3><span>g</span></div>
