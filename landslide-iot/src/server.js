@@ -11,9 +11,10 @@ app.use(express.json({ limit: "256kb" }));
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 const PORT = Number(process.env.PORT || 5000);
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/landslide";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/landslideds";
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 5000);
+const AI2_SERVICE_URL = (process.env.AI2_SERVICE_URL || "http://127.0.0.1:8002").replace(/\/$/, "");
 
 const SENSOR_SCHEMA = "mpu6050_m4a2_v1";
 const ADC_DRY = 2377;
@@ -42,10 +43,19 @@ const SensorSchema = new mongoose.Schema({
   aiModelType: { type: String, default: null },
   aiPredictedAt: { type: Date, default: null },
   aiError: { type: String, default: null },
+  landslideClass: { type: String, default: null },
+  landslideClassLabel: { type: String, default: null },
+  landslideConfidence: { type: Number, default: null },
+  landslideProbabilities: { type: mongoose.Schema.Types.Mixed, default: null },
+  landslidePredictionStatus: { type: String, default: "unavailable" },
+  landslideModelName: { type: String, default: null },
+  landslideModelType: { type: String, default: null },
+  landslidePredictedAt: { type: Date, default: null },
+  landslideError: { type: String, default: null },
   time: { type: Date, default: Date.now, index: true },
   timeLocal: String,
   receivedAt: { type: Date, default: Date.now }
-}, { collection: "sensor_datas", versionKey: false });
+}, { collection: "sensor_data4", versionKey: false });
 
 const Sensor = mongoose.models.Sensor || mongoose.model("Sensor", SensorSchema);
 
@@ -108,6 +118,36 @@ async function predictPorePressure(soilMoisturePercent) {
   }
 }
 
+// AI2 classifier uses the seven features from the trained Module 8 model.
+async function predictLandslideState(data, predictedPwpKpa) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${AI2_SERVICE_URL}/predict`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        feature_soil_moisture_percent: data.soilMoistureRelativePct,
+        predicted_pore_pressure_kpa: predictedPwpKpa,
+        acc_magnitude_mean_g: data.acc_magnitude_mean_g,
+        dynamic_rms_g: data.dynamic_rms_g,
+        dynamic_variance_m_s4: data.dynamic_variance_m_s4,
+        gyro_rms_deg_s: data.gyro_rms_deg_s,
+        tilt_reference_mean_deg: data.tilt_reference_mean_deg
+      }),
+      signal: controller.signal
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `AI2 service HTTP ${response.status}`);
+    if (!["Normal", "Warning", "Critical"].includes(result.predicted_class)) {
+      throw new Error("AI2 service returned an unknown class");
+    }
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 app.get("/", async (req, res) => {
   res.json({
     status: "Server running", module: "Landslide IoT Monitoring", schema: SENSOR_SCHEMA,
@@ -126,6 +166,23 @@ app.get("/api/ai/health", async (req, res) => {
     return res.status(response.ok ? 200 : 503).json({ connected: response.ok, ...data });
   } catch (err) {
     return res.status(503).json({ connected: false, error: err.name === "AbortError" ? "AI service timeout" : err.message });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
+app.get("/api/ai2/health", async (req, res) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${AI2_SERVICE_URL}/health`, { signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    return res.status(response.ok ? 200 : 503).json({ connected: response.ok, ...data });
+  } catch (err) {
+    return res.status(503).json({
+      connected: false,
+      error: err.name === "AbortError" ? "AI2 service timeout" : err.message
+    });
   } finally {
     clearTimeout(timeout);
   }
@@ -180,6 +237,33 @@ app.post("/api/sensor", async (req, res) => {
       console.error(`AI_PREDICTION_ERROR seq=${data.packetSeq}:`, payload.aiError);
     }
 
+    // AI2 depends on the PWP output from AI1. Keep sensor ingestion alive if AI2 is offline.
+    if (payload.aiPredictionStatus === "success" &&
+        isFiniteNumber(payload.predictedPorePressureKpa)) {
+      try {
+        const classification = await predictLandslideState(
+          data,
+          payload.predictedPorePressureKpa
+        );
+        payload.landslideClass = classification.predicted_class;
+        payload.landslideClassLabel = classification.class_label || classification.predicted_class;
+        payload.landslideConfidence = classification.confidence;
+        payload.landslideProbabilities = classification.probabilities || null;
+        payload.landslidePredictionStatus = "success";
+        payload.landslideModelName = classification.model_name || "random_forest";
+        payload.landslideModelType = classification.model_type || null;
+        payload.landslidePredictedAt = new Date();
+      } catch (ai2Err) {
+        payload.landslidePredictionStatus = "error";
+        payload.landslideError = ai2Err.name === "AbortError"
+          ? "AI2 service timeout" : ai2Err.message;
+        console.error(`AI2_PREDICTION_ERROR seq=${data.packetSeq}:`, payload.landslideError);
+      }
+    } else {
+      payload.landslidePredictionStatus = "skipped";
+      payload.landslideError = "AI1 PWP prediction unavailable";
+    }
+
     const saved = await Sensor.create(payload);
     const result = saved.toObject();
     io.emit("sensor-data", toClientDocument(result));
@@ -187,7 +271,8 @@ app.post("/api/sensor", async (req, res) => {
 
     console.log(
       `SENSOR_SAVED seq=${result.packetSeq} moisture=${result.soilMoistureRelativePct.toFixed(2)}% ` +
-      `AI=${result.aiPredictionStatus} PWP=${result.predictedPorePressureKpa ?? "null"} kPa`
+      `AI1=${result.aiPredictionStatus} PWP=${result.predictedPorePressureKpa ?? "null"} kPa ` +
+      `AI2=${result.landslidePredictionStatus} CLASS=${result.landslideClass ?? "null"}`
     );
     return res.status(201).json({ status: "ok", message: "Feature packet saved", data: result });
   } catch (err) {

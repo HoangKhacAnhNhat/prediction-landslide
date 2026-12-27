@@ -27,6 +27,14 @@ const METRICS = [
     digits: 4,
   },
   {
+    key: "landslideClass",
+    title: "Trạng thái sạt lở dự đoán (AI2)",
+    unit: "",
+    description: "Phân loại Normal / Warning / Critical",
+    color: "#f97316",
+    digits: 0,
+  },
+  {
     key: "acc_magnitude_mean_g",
     title: "Độ lớn gia tốc trung bình",
     unit: "g",
@@ -82,6 +90,20 @@ const formatValue = (value, digits = 2) => {
         minimumFractionDigits: digits,
         maximumFractionDigits: digits,
       })
+}
+
+const classText = (value) => {
+  if (value === "Normal") return "Bình thường"
+  if (value === "Warning") return "Cảnh báo"
+  if (value === "Critical") return "Nguy cơ cao"
+  return "--"
+}
+
+const classTone = (value) => {
+  if (value === "Normal") return "class-normal"
+  if (value === "Warning") return "class-warning"
+  if (value === "Critical") return "class-critical"
+  return "class-unavailable"
 }
 
 const getTimestamp = (item) =>
@@ -251,6 +273,9 @@ function App() {
 
   const aiStatus = latest?.aiPredictionStatus || (numberValue(latest?.predictedPorePressureKpa) !== null ? "success" : "unavailable")
   const aiOk = aiStatus === "success" || aiStatus === "ok" || aiStatus === "predicted"
+  const ai2Status = latest?.landslidePredictionStatus || "unavailable"
+  const ai2Class = latest?.landslideClass || null
+  const ai2Ok = ai2Status === "success" && Boolean(ai2Class)
   const rawSoil = latest?.soilRawMean ?? latest?.soilRaw
   const sampleCount = latest?.sampleCount
   const packetTime = getTimestamp(latest)
@@ -324,6 +349,12 @@ function App() {
                 <span className="overview-label">AI VIRTUAL SENSOR</span>
                 <strong className={aiOk ? "text-success" : "text-warning"}>{aiOk ? "PREDICTED" : aiStatus.toUpperCase()}</strong>
               </div>
+              <div className="overview-item">
+                <span className="overview-label">AI LANDSLIDE CLASSIFIER</span>
+                <strong className={ai2Ok ? classTone(ai2Class) : "text-warning"}>
+                  {ai2Ok ? classText(ai2Class) : ai2Status.toUpperCase()}
+                </strong>
+              </div>
             </section>
 
             {activePage === "dashboard" ? (
@@ -346,11 +377,16 @@ function App() {
                         </div>
                         <div className="metric-title">{metric.title}</div>
                         <div className="metric-value">
-                          {formatValue(latest?.[metric.key], metric.digits)}
-                          <span>{metric.unit}</span>
+                          {metric.key === "landslideClass"
+                            ? (ai2Ok ? classText(ai2Class) : "--")
+                            : formatValue(latest?.[metric.key], metric.digits)}
+                          {metric.unit && <span>{metric.unit}</span>}
                         </div>
                         <div className="metric-bottom">
                           <span>{metric.key === "predictedPorePressureKpa" ? "AI ESTIMATION" : "SENSOR FEATURE"}</span>
+                          {metric.key === "landslideClass" && (
+                            <span className={`mini-state ${ai2Ok ? "good" : "pending"}`}>{ai2Ok ? "AI2 OK" : "NO RESULT"}</span>
+                          )}
                           {metric.key === "predictedPorePressureKpa" && (
                             <span className={`mini-state ${aiOk ? "good" : "pending"}`}>{aiOk ? "AI OK" : "NO RESULT"}</span>
                           )}
@@ -391,6 +427,51 @@ function App() {
                 <section className="section-block">
                   <div className="section-heading">
                     <div>
+                      <div className="eyebrow">AI LANDSLIDE CLASSIFICATION</div>
+                      <h2>Đánh giá trạng thái mô hình</h2>
+                    </div>
+                    <span className="section-note">AI2 · Random Forest</span>
+                  </div>
+                  <div className="classification-panel">
+                    <div className="classification-main">
+                      <span className="panel-label">TRẠNG THÁI DỰ ĐOÁN</span>
+                      <strong className={classTone(ai2Class)}>
+                        {ai2Ok ? classText(ai2Class) : "--"}
+                      </strong>
+                      <p>
+                        {ai2Class === "Normal" && "Các đặc trưng hiện tại được mô hình xếp vào trạng thái bình thường."}
+                        {ai2Class === "Warning" && "Mô hình phát hiện trạng thái cảnh báo; cần tiếp tục theo dõi các biến động cảm biến."}
+                        {ai2Class === "Critical" && "Mô hình xếp trạng thái vào mức nguy cơ cao; cần kiểm tra thực nghiệm và hệ thống cảnh báo."}
+                        {!ai2Ok && (latest?.landslideError || "Chưa có kết quả phân loại AI2.")}
+                      </p>
+                    </div>
+                    <div className="classification-meta">
+                      <div><span>Độ tin cậy lớp dự đoán</span><strong>{ai2Ok ? formatValue((latest.landslideConfidence ?? 0) * 100, 2) + "%" : "--"}</strong></div>
+                      <div><span>Model</span><strong>{latest?.landslideModelName || "--"}</strong></div>
+                      <div><span>Thời điểm dự đoán</span><strong>{formatTime(latest?.landslidePredictedAt)}</strong></div>
+                      <div><span>AI2 status</span><strong>{ai2Status}</strong></div>
+                    </div>
+                    <div className="probability-list">
+                      {["Normal", "Warning", "Critical"].map((label) => {
+                        const probability = numberValue(latest?.landslideProbabilities?.[label])
+                        return (
+                          <div className="probability-row" key={label}>
+                            <span>{classText(label)}</span>
+                            <div className="probability-track"><div className={`probability-fill ${classTone(label)}`} style={{ width: `${Math.max(0, Math.min(100, (probability ?? 0) * 100))}%` }} /></div>
+                            <strong>{probability === null ? "--" : formatValue(probability * 100, 1) + "%"}</strong>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <p className="ai-disclaimer">
+                    Kết quả AI2 là phân loại dựa trên dữ liệu và mô hình đã huấn luyện, không phải kết luận địa kỹ thuật hoặc cảnh báo an toàn đã được kiểm chứng ngoài thực địa.
+                  </p>
+                </section>
+
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div>
                       <div className="eyebrow">TIME SERIES</div>
                       <h2>Diễn biến theo thời gian</h2>
                     </div>
@@ -426,7 +507,10 @@ function App() {
                     <div><span>Window start (ms)</span><strong>{latest?.windowStartMillis ?? "--"}</strong></div>
                     <div><span>Window end (ms)</span><strong>{latest?.windowEndMillis ?? "--"}</strong></div>
                     <div><span>AI model</span><strong>{latest?.aiModelName || "--"}</strong></div>
-                    <div><span>AI predicted at</span><strong>{formatTime(latest?.aiPredictedAt)}</strong></div>
+                    <div><span>AI1 predicted at</span><strong>{formatTime(latest?.aiPredictedAt)}</strong></div>
+                    <div><span>AI2 classification</span><strong>{ai2Class ? classText(ai2Class) : "--"}</strong></div>
+                    <div><span>AI2 predicted at</span><strong>{formatTime(latest?.landslidePredictedAt)}</strong></div>
+                    {latest?.landslideError && <div className="packet-error"><span>AI2 error</span><strong>{latest.landslideError}</strong></div>}
                     {latest?.aiError && <div className="packet-error"><span>AI error</span><strong>{latest.aiError}</strong></div>}
                   </div>
                 </section>
@@ -450,7 +534,9 @@ function App() {
                         <th>Variance (m/s⁴)</th>
                         <th>Gyro RMS (°/s)</th>
                         <th>Tilt (°)</th>
-                        <th>AI status</th>
+                        <th>AI1 PWP status</th>
+                        <th>AI2 class</th>
+                        <th>AI2 status</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -468,10 +554,12 @@ function App() {
                             <td>{formatValue(item.gyro_rms_deg_s, 5)}</td>
                             <td>{formatValue(item.tilt_reference_mean_deg, 3)}</td>
                             <td><span className={`table-status ${status === "success" ? "good" : "pending"}`}>{status}</span></td>
+                            <td><span className={`table-status ${classTone(item.landslideClass)}`}>{classText(item.landslideClass)}</span></td>
+                            <td><span className={`table-status ${item.landslidePredictionStatus === "success" ? "good" : "pending"}`}>{item.landslidePredictionStatus || "unavailable"}</span></td>
                           </tr>
                         )
                       })}
-                      {data.length === 0 && <tr><td colSpan="10" className="empty-row">Chưa có dữ liệu cảm biến.</td></tr>}
+                      {data.length === 0 && <tr><td colSpan="12" className="empty-row">Chưa có dữ liệu cảm biến.</td></tr>}
                     </tbody>
                   </table>
                 </div>
