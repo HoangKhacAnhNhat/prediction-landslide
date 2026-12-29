@@ -61,3 +61,18 @@ Mô hình học cùng đúng một file AI2, SHA256 `77f9dbf2…6a82` (đủ tro
 ## Học lại
 
 `train.py` học lại từ `data/flume_packets_labeled.csv` và so với file đã khóa (lệch 0 với các bản thư viện ghi trong file). Nó không ghi đè mô hình. Dữ liệu và cách gán nhãn: `data/README.md`.
+
+## Nối vào `server.js`
+
+Mặc định tắt. Bật bằng biến môi trường, sau khi AI1, AI2 và dịch vụ dự báo đã chạy:
+
+```
+set FORECAST_SERVICE_URL=http://127.0.0.1:8003
+node src/server.js
+```
+
+(PowerShell: `$env:FORECAST_SERVICE_URL="http://127.0.0.1:8003"`.) Mỗi gói mới được lưu thêm trường `flumeForecast`: kết quả ở trên kèm `status: "success"`, hoặc `status: "error"` và lý do. Dịch vụ tắt, lỗi hay chậm quá 2 giây (`FORECAST_TIMEOUT_MS`) thì gói vẫn được lưu như cũ. Kết quả tính một lần lúc gói tới, không tính lại. Không gửi tin nhắn hay còi báo nào.
+
+**Mỗi lần bật nguồn cần một database mới** (đổi tên trong `MONGODB_URI`). `server.js` hiện bỏ gói có `packetSeq` đã gặp, mà nút đếm lại từ 0 khi bật nguồn, nên các gói đầu của lần bật thứ hai bị mất. Khi đó dịch vụ trả `reason: "FIRST_PACKETS_NOT_STORED"` và chỉ dùng luật nghiêng.
+
+Kiểm phần này: `node --test test/forecast_client.test.js` trong `landslide-iot/`.

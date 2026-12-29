@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const http = require("http");
 const { Server } = require("socket.io");
+const { forecastSlide } = require("./forecast_client");
 
 const app = express();
 app.use(cors());
@@ -52,6 +53,7 @@ const SensorSchema = new mongoose.Schema({
   landslideModelType: { type: String, default: null },
   landslidePredictedAt: { type: Date, default: null },
   landslideError: { type: String, default: null },
+  flumeForecast: { type: mongoose.Schema.Types.Mixed, default: null },
   time: { type: Date, default: Date.now, index: true },
   timeLocal: String,
   receivedAt: { type: Date, default: Date.now }
@@ -263,6 +265,9 @@ app.post("/api/sensor", async (req, res) => {
       payload.landslidePredictionStatus = "skipped";
       payload.landslideError = "AI1 PWP prediction unavailable";
     }
+
+    // Slide forecast of the flume (off unless FORECAST_SERVICE_URL is set). Scored once, on arrival; never throws.
+    payload.flumeForecast = await forecastSlide(Sensor, payload);
 
     const saved = await Sensor.create(payload);
     const result = saved.toObject();
