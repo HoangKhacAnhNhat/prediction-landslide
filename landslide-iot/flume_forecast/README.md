@@ -23,6 +23,27 @@ Mức nghỉ là trung vị 6 gói đầu của lần bật nguồn. Vì vậy c
 
 **Khi không tính được p**, gói đó dùng luật nghiêng: góc đổi từ 0,3° trong 20 giây. Các trường hợp: chưa đủ 6 gói trước, mất gói cách 2 hoặc 6 gói, AI2 không trả lời, hoặc các gói đầu của lần bật nguồn không được lưu nên không có mức nghỉ.
 
+## Ba mức: Normal, Warning, Critical
+
+Mỗi gói có một mức trong trường `level`, xét từ trên xuống:
+
+| Mức | Khi nào | Nên hiện cho người xem |
+|---|---|---|
+| `Critical` | mô hình thứ hai cho `p_critical` ≥ 0,5 | Đất đã dịch nhiều |
+| `Warning` | p ≥ 0,5; hoặc không tính được p và luật nghiêng báo | Có thể sạt trong 2 phút tới |
+| `Normal` | còn lại | Chưa thấy dấu hiệu. Không viết "an toàn" |
+
+- Mô hình thứ hai (`model/m17_7_a5_sim_only_model.json`) dùng cùng 7 đầu vào, học từ nhãn `Critical` của bộ dữ liệu mô phỏng trong repo `landside` của Hoàng Khắc Anh Nhật. Nó chưa học lần đo thật nào. Trên máng, nó gần như là "góc đã lệch khoảng 3°", **không có nghĩa là chắc chắn sạt**.
+- Đây không phải lớp của AI2 (`landslideClass`). Trên 7 lần đo có tưới từ run3 đến run9, AI2 ra Warning ngay sau khi mở nước, tức là nó báo nước chảy.
+- `critical_available: false` nghĩa là gói đó không xét được Critical: không tính được p, hoặc file của mô hình thứ hai hỏng hay thiếu. Khi đó mức chỉ có thể là Warning hoặc Normal, và nên nói rõ cho người xem.
+- `alarm` giữ nghĩa cũ (có thể sạt trong 2 phút tới). Critical có thể đi kèm `alarm: false`, như một gói ở run5.
+- **Mức là của riêng từng gói và có thể xuống lại.** Ở run6, 13 gói cuối về Normal dù đất đã sạt. Ai làm còi hay màn hình cần tự giữ mức cao nhất đã tới, cho tới khi có người xác nhận.
+- Khi mức là Normal, nếu `rule_alarm` đang bật thì nên ghi "Góc đang đổi nhanh, nhưng AI chưa báo có thể sạt"; nếu lần đo đã từng lên mức cao hơn thì ghi "Chưa thấy dấu hiệu mới" kèm mức đó và giờ của nó.
+
+Trong 7 lần đo có mốc sạt rõ, Critical tới trước lúc sạt 51 đến 120 giây ở 5 lần; ở hai lần sạt nhanh (run7, run9) chỉ còn 6 và 2 giây. Ba lần sạt nhỏ của run2 không lên Critical. Mô hình Warning đã học 7 lần đo này, nên mốc của Warning khi phát lại đẹp hơn thực tế.
+
+Xem lại từng gói của 14 lần đo: `python show_levels.py`, thêm `--no-ai2` để xem lúc AI2 không trả lời.
+
 ## Kết quả
 
 Bỏ từng lần đo ra khỏi phần học rồi chấm trên lần đó, cửa sổ 120 giây (`python train.py --ai2 <file> --evaluate`):
@@ -52,9 +73,9 @@ python -m unittest discover -s tests
 python forecast_service.py
 ```
 
-Dịch vụ nghe ở `http://127.0.0.1:8003` (`FORECAST_HOST`, `FORECAST_PORT` để đổi). `GET /health` cho biết đang chạy bản nào. `POST /predict` nhận 6 gói đầu và 7 gói cuối của lần bật nguồn này, kèm xác suất AI2 của gói mới nhất; xem ví dụ trong `tests/test_forecast.py`. Dịch vụ không lưu gì.
+Dịch vụ nghe ở `http://127.0.0.1:8003` (`FORECAST_HOST`, `FORECAST_PORT` để đổi). `GET /health` cho biết đang chạy bản nào; `critical_model_id: null` là không có mức Critical. `POST /predict` nhận 6 gói đầu và 7 gói cuối của lần bật nguồn này, kèm xác suất AI2 của gói mới nhất; xem ví dụ trong `tests/test_forecast.py`. Dịch vụ không lưu gì.
 
-Trả về: `p`, `alarm`, `source` (`AI`, `RULE`, hoặc `NONE` khi cả luật cũng chưa tính được), `reason`, `tilt_change_20s_deg`, `rule_alarm`, `rest_from_packet` (gói đầu tiên của mức nghỉ).
+Trả về: `level`, `critical_available`, `p`, `p_critical`, `alarm`, `source` (`AI`, `RULE`, hoặc `NONE` khi cả luật cũng chưa tính được), `reason`, `tilt_change_20s_deg`, `rule_alarm`, `rest_from_packet` (gói đầu tiên của mức nghỉ).
 
 Mô hình học cùng đúng một file AI2, SHA256 `77f9dbf2…6a82` (đủ trong `model/model_manifest.json`). Dùng file AI2 khác thì p không còn đúng nghĩa.
 

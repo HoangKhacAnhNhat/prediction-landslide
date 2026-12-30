@@ -9,11 +9,16 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from forecast import GYRO, MODEL_SHA256, REST_BY_MS, RMS, TILT, forecast, is_number, load_model
+from forecast import CRITICAL_SHA256, GYRO, MODEL_SHA256, REST_BY_MS, RMS, TILT, forecast, is_number, load_critical, load_model
 
 HOST, PORT = os.environ.get("FORECAST_HOST", "127.0.0.1"), int(os.environ.get("FORECAST_PORT", "8003"))
 MAX_BYTES = 1 << 20
 MODEL = load_model()
+try:
+    CRITICAL = load_critical()
+except (OSError, ValueError) as err:  # the forecast and the levels Normal and Warning still work
+    CRITICAL = None
+    print(f"No Critical level: {err}")
 
 
 def problem(body):
@@ -42,7 +47,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             return self._send(404, {"error": "Not found"})
         return self._send(200, {"connected": True, "model_id": MODEL["model_id"], "model_sha256": MODEL_SHA256,
-                                "status": MODEL["status"], "needs_ai2_sha256": MODEL["ai2_sha256"]})
+                                "status": MODEL["status"], "needs_ai2_sha256": MODEL["ai2_sha256"],
+                                "critical_model_id": CRITICAL and CRITICAL["model_id"],
+                                "critical_model_sha256": CRITICAL and CRITICAL_SHA256})
 
     def do_POST(self):
         if self.path != "/predict":
@@ -56,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "Body is not valid JSON"})
         if why := problem(body):
             return self._send(400, {"error": why})
-        return self._send(200, forecast(MODEL, body["packets"], body.get("ai2"), REST_BY_MS))
+        return self._send(200, forecast(MODEL, body["packets"], body.get("ai2"), REST_BY_MS, CRITICAL))
 
     def log_message(self, fmt, *args):
         print("[FORECAST]", fmt % args)

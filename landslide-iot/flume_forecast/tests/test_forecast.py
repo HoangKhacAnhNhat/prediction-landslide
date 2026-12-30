@@ -1,4 +1,5 @@
 """python -m unittest discover -s tests   (from flume_forecast/, standard library only)"""
+import itertools
 import json
 import sys
 import threading
@@ -13,9 +14,26 @@ sys.path.insert(0, str(HERE))
 import forecast as fc  # noqa: E402
 import forecast_service as service  # noqa: E402
 import make_labels  # noqa: E402
+import show_levels  # noqa: E402
 
-MODEL = fc.load_model()
+MODEL, CRITICAL = fc.load_model(), fc.load_critical()
 KEYS = ("windowEndMillis", fc.TILT, fc.RMS, fc.GYRO)
+
+# Level of every packet of the 14 runs, by packetSeq: (with AI2, without AI2). The LEWS app of the thesis gives the same.
+LEVELS = {
+    ("run1", "0"): ("23N", "23N"), ("run1", "1"): ("39N", "39N"),
+    ("run2", "0"): ("38N 1W 12N 2W 4N 3W 14N 8W 7N", "52N 3W 25N 2W 7N"),
+    ("run3", "0"): ("15N 2W 14C", "12N 17W 2N"),
+    ("run4", "0"): ("23N 5W 18C", "10N 3W 7N 2W 1N 16W 7N"),
+    ("run5", "0"): ("18N 2W 7C 1W 15C", "17N 17W 9N"),
+    ("run6", "0"): ("12N 2W 14C 13N", "7N 15W 1N 2W 1N 3W 12N"),
+    ("run7", "0"): ("12N 23C", "7N 1W 2N 1W 1N 14W 1N 8W"),
+    ("run8", "0"): ("14N 1W 21C", "8N 3W 1N 19W 5N"),
+    ("run9", "0"): ("10N 2W 20C", "10N 7W 15N"),
+    ("run10", "0"): ("62N", "62N"), ("run11", "0"): ("61N", "61N"),
+    ("run12", "0"): ("14N 2W 15C", "14N 17W"),
+    ("run13", "0"): ("21N", "21N"), ("run14", "0"): ("61N", "61N"),
+}
 
 
 def sessions():
@@ -83,6 +101,34 @@ class Forecast(unittest.TestCase):
             fc.load_model(HERE / "model" / "model_manifest.json")
 
 
+class Levels(unittest.TestCase):
+    def test_every_packet_of_the_14_runs(self):
+        got = {}
+        for key, rows in show_levels.power_ons().items():
+            texts = []
+            for use_ai2 in (True, False):
+                answers = sorted(show_levels.replay(rows, use_ai2), key=lambda a: a["packetSeq"])
+                texts.append(" ".join(f"{len(list(g))}{c}" for c, g in itertools.groupby(show_levels.letters(answers))))
+            got[key] = tuple(texts)
+        self.assertEqual(got, LEVELS)
+
+    def test_order_of_the_rules(self):
+        for alarm, p_critical, level in ((False, 0.5, "Critical"), (True, 0.49, "Warning"), (False, 0.49, "Normal"),
+                                         (True, None, "Warning"), (None, None, "Normal")):
+            self.assertEqual(fc.level_of(alarm, p_critical, 0.5), level)
+
+    def test_critical_not_available(self):
+        packets, ai2, _ = SESSIONS[("run6", "0")]
+        now, a = packets[:21], ai2[20]
+        full, broken = fc.forecast(MODEL, now, a, critical=CRITICAL), fc.forecast(MODEL, now, a)
+        self.assertEqual((full["level"], full["critical_available"]), ("Critical", True))
+        self.assertEqual((broken["level"], broken["critical_available"], broken["p"]), ("Warning", False, full["p"]))
+        no_ai2 = fc.forecast(MODEL, now, None, critical=CRITICAL)
+        self.assertEqual((no_ai2["level"], no_ai2["critical_available"], no_ai2["reason"]), ("Warning", False, "AI2_MISSING"))
+        with self.assertRaises(ValueError):
+            fc.load_critical(fc.MODEL_FILE)
+
+
 class Service(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,10 +149,11 @@ class Service(unittest.TestCase):
 
     def test_health_and_predict(self):
         with self.open(self.url + "/health", timeout=5) as r:
-            self.assertEqual(json.load(r)["model_sha256"], fc.MODEL_SHA256)
+            health = json.load(r)
+        self.assertEqual((health["model_sha256"], health["critical_model_sha256"]), (fc.MODEL_SHA256, fc.CRITICAL_SHA256))
         packets, ai2, _ = SESSIONS[("run6", "0")]
         self.assertEqual(self.post(json.dumps({"packets": packets, "ai2": ai2[-1]}).encode()),
-                         fc.forecast(MODEL, packets, ai2[-1]))
+                         fc.forecast(MODEL, packets, ai2[-1], critical=CRITICAL))
 
     def test_bad_requests(self):
         for body in (b"x", b"[]", b'{"packets": []}', b'{"packets": [{"packetSeq": 1}]}'):
