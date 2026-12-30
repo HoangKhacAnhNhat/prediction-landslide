@@ -6,8 +6,8 @@ import pandas as pd
 client = MongoClient("mongodb://127.0.0.1:27017/")
 
 # 2. Chọn database và collection
-db = client["landslide"]
-collection = db["sensor_datas"]
+db = client["landslide_3012_1"]
+collection = db["sensor_data4"]
 
 # 3. Lấy dữ liệu
 cursor = collection.find({}, {"_id": 0})

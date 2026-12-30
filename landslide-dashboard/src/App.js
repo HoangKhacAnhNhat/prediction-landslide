@@ -276,6 +276,9 @@ function App() {
   const ai2Status = latest?.landslidePredictionStatus || "unavailable"
   const ai2Class = latest?.landslideClass || null
   const ai2Ok = ai2Status === "success" && Boolean(ai2Class)
+  const forecastResult = latest?.flumeForecast || null
+  const forecastOk = forecastResult?.status === "success"
+  const forecastHasSignal = forecastOk && forecastResult.source !== "NONE"
   const rawSoil = latest?.soilRawMean ?? latest?.soilRaw
   const sampleCount = latest?.sampleCount
   const packetTime = getTimestamp(latest)
@@ -472,6 +475,78 @@ function App() {
                 <section className="section-block">
                   <div className="section-heading">
                     <div>
+                      <div className="eyebrow">MODULE 3 · FLUME FORECAST</div>
+                      <h2>Dự báo sạt trong 120 giây tới</h2>
+                    </div>
+                    <span className="section-note">Đánh giá riêng cho gói mới nhất</span>
+                  </div>
+                  <div className="forecast-panel">
+                    <div className="forecast-main">
+                      <span className="panel-label">MỨC DỰ BÁO MODULE 3</span>
+                      <strong className={forecastHasSignal ? classTone(forecastResult.level) : "class-unavailable"}>
+                        {forecastHasSignal ? classText(forecastResult.level) : forecastResult?.status === "error" ? "Lỗi dịch vụ" : forecastOk ? "Chưa đủ dữ liệu" : "Chưa có kết quả"}
+                      </strong>
+                      <p>
+                        {forecastHasSignal
+                          ? (forecastResult.alarm === true
+                            ? "Mô hình hoặc luật nghiêng đang báo dấu hiệu cần theo dõi."
+                            : forecastResult.alarm === false
+                              ? "Chưa có cảnh báo theo mô hình hoặc luật nghiêng cho gói này."
+                              : "Chưa đủ dữ liệu để kết luận có cảnh báo hay không.")
+                          : forecastResult?.status === "error"
+                            ? `Không lấy được kết quả: ${forecastResult.error || "lỗi không xác định"}`
+                            : forecastOk
+                              ? "Chưa đủ dữ liệu để chạy mô hình hoặc luật nghiêng."
+                              : "Kiểm tra FORECAST_SERVICE_URL và dịch vụ dự báo cổng 8003."}
+                      </p>
+                    </div>
+                    <div className="forecast-meta">
+                      <div>
+                        <span>Xác suất sạt trong 120 giây</span>
+                        <strong>{forecastOk && numberValue(forecastResult.p) !== null ? `${formatValue(forecastResult.p * 100, 1)}%` : "--"}</strong>
+                      </div>
+                      <div>
+                        <span>Xác suất Critical</span>
+                        <strong>
+                          {forecastOk
+                            ? forecastResult.critical_available && numberValue(forecastResult.p_critical) !== null
+                              ? `${formatValue(forecastResult.p_critical * 100, 1)}%`
+                              : "Không khả dụng"
+                            : "--"}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Nguồn đánh giá</span>
+                        <strong>
+                          {forecastOk
+                            ? forecastResult.source === "AI" ? "Mô hình AI" : forecastResult.source === "RULE" ? "Luật nghiêng" : "Chưa đủ dữ liệu"
+                            : "--"}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Luật nghiêng (≥ 0,3° / 20 giây)</span>
+                        <strong>
+                          {forecastOk
+                            ? forecastResult.rule_alarm === null ? "Chưa đủ dữ liệu" : forecastResult.rule_alarm ? "Có dấu hiệu" : "Không có dấu hiệu"
+                            : "--"}
+                        </strong>
+                      </div>
+                      {forecastOk && forecastResult.reason && (
+                        <div>
+                          <span>Ghi chú dữ liệu</span>
+                          <strong>{forecastResult.reason}</strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <p className="ai-disclaimer">
+                    Module 3 là mô hình thử nghiệm trong phòng, chưa được kiểm chứng ngoài thực địa; kết quả không phải cảnh báo an toàn. Mức Critical của Module 3 khác với lớp Critical của AI2.
+                  </p>
+                </section>
+
+                <section className="section-block">
+                  <div className="section-heading">
+                    <div>
                       <div className="eyebrow">TIME SERIES</div>
                       <h2>Diễn biến theo thời gian</h2>
                     </div>
@@ -537,6 +612,8 @@ function App() {
                         <th>AI1 PWP status</th>
                         <th>AI2 class</th>
                         <th>AI2 status</th>
+                        <th>Module 3 level</th>
+                        <th>Module 3 status</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -556,10 +633,12 @@ function App() {
                             <td><span className={`table-status ${status === "success" ? "good" : "pending"}`}>{status}</span></td>
                             <td><span className={`table-status ${classTone(item.landslideClass)}`}>{classText(item.landslideClass)}</span></td>
                             <td><span className={`table-status ${item.landslidePredictionStatus === "success" ? "good" : "pending"}`}>{item.landslidePredictionStatus || "unavailable"}</span></td>
+                            <td><span className={`table-status ${item.flumeForecast?.status === "success" && item.flumeForecast.source !== "NONE" ? classTone(item.flumeForecast.level) : "class-unavailable"}`}>{item.flumeForecast?.status === "success" ? item.flumeForecast.source === "NONE" ? "Thiếu dữ liệu" : classText(item.flumeForecast.level) : "--"}</span></td>
+                            <td><span className={`table-status ${item.flumeForecast?.status === "success" ? "good" : "pending"}`}>{item.flumeForecast?.status || "unavailable"}</span></td>
                           </tr>
                         )
                       })}
-                      {data.length === 0 && <tr><td colSpan="12" className="empty-row">Chưa có dữ liệu cảm biến.</td></tr>}
+                      {data.length === 0 && <tr><td colSpan="14" className="empty-row">Chưa có dữ liệu cảm biến.</td></tr>}
                     </tbody>
                   </table>
                 </div>

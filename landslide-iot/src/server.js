@@ -12,14 +12,14 @@ app.use(express.json({ limit: "256kb" }));
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 const PORT = Number(process.env.PORT || 5000);
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/landslideds";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/landslide";
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 5000);
 const AI2_SERVICE_URL = (process.env.AI2_SERVICE_URL || "http://127.0.0.1:8002").replace(/\/$/, "");
 
 const SENSOR_SCHEMA = "mpu6050_m4a2_v1";
 const ADC_DRY = 2377;
-const ADC_SAT = 1620;
+const ADC_SAT = 1480;
 const SENSOR_OFFLINE_AFTER_MS = 30000;
 
 const SensorSchema = new mongoose.Schema({

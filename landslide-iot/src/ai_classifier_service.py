@@ -7,7 +7,7 @@ import pandas as pd
 
 HOST = "0.0.0.0"
 PORT = 8002
-MODEL_PATH = Path(__file__).resolve().parent / "best_landslide_classifier.joblib"
+MODEL_PATH = Path(__file__).resolve().parent / "D:\\IOT\\code\\landslide_module\\outputs\\module_08\\landslide_prediction\\best_landslide_classifier.joblib"
 
 FEATURE_COLUMNS = [
     "feature_soil_moisture_percent",
