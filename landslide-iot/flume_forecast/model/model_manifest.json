@@ -1,0 +1,41 @@
+{
+ "model_file": "m17_7_flume_model_ai2.json",
+ "model_sha256": "1493dff5d77626451440110f3be0edf3dec71ea6e11d7949bd80952ef3f8b35a",
+ "algorithm": "StandardScaler + LogisticRegression(C=1.0, class_weight=balanced)",
+ "training_dataset": {
+  "path": "data/flume_packets_labeled.csv",
+  "sha256": "4127a23bd4fab35dde96969b272fa853b74ff16ddd7747d111833ff3a281b87c",
+  "filter": "in_locked_training = 1",
+  "runs": [
+   "run1",
+   "run3",
+   "run4",
+   "run5",
+   "run6",
+   "run7",
+   "run8",
+   "run9"
+  ],
+  "rows_measured": 141,
+  "rows_with_altered_copies": 1605,
+  "provenance": "PHYSICAL_SENSOR_LAB"
+ },
+ "features": [
+  "dtilt20",
+  "dtilt60",
+  "tilt_abs",
+  "vib_log",
+  "gyro_ex",
+  "ai2_warning",
+  "ai2_critical"
+ ],
+ "label": "slide within 120 s",
+ "threshold_selection": "0.5, fixed before the first fit, not searched",
+ "ai2": {
+  "file": "best_landslide_classifier.joblib",
+  "sha256": "77f9dbf2719519e29d47ef125d0e760381800b1eb65a521a114917fa1f2d6a82",
+  "source": "HoangKhacAnhNhat/landside d3e86b0, outputs/module_08/landslide_prediction/",
+  "author": "Hoang Khac Anh Nhat"
+ },
+ "check": "python train.py --ai2 <best_landslide_classifier.joblib>"
+}

@@ -1,0 +1,22 @@
+{
+ "model_id": "m17_7_flume_logistic_ai2_aug_v1",
+ "variant": "V4_aug_ai2",
+ "features": ["dtilt20", "dtilt60", "tilt_abs", "vib_log", "gyro_ex", "ai2_warning", "ai2_critical"],
+ "mean": [1.3193648300212446, 2.880870789317258, 3.9591964762944976, 0.6701770496781372, 0.08397806311951006, 0.5107433312475242, 0.14145129520029504],
+ "scale": [2.736842177112891, 5.489631770889025, 7.302965219922491, 0.33051404658164396, 0.18423827339563253, 0.1791135905823956, 0.15318501757465292],
+ "coef": [-0.779123303890061, 1.3063689469851534, 3.301080953865029, 0.29714807877167454, 2.5920864771198957, 0.3320843933252356, 0.16799887710224223],
+ "intercept": 1.4686376686989446,
+ "tau": 0.5,
+ "n_rows": 1605,
+ "seed": 17,
+ "horizon_s": 120,
+ "n_base_packets": 6,
+ "n_rows_note": "8 measured runs (141 rows) plus 10 altered copies of each; the copies are not runs",
+ "ai2_sha256": "77f9dbf2719519e29d47ef125d0e760381800b1eb65a521a114917fa1f2d6a82",
+ "ai2_input_order": ["P(Warning)", "P(Critical)"],
+ "training": "m17_7_flume_model_manifest.json",
+ "fitted_by": "m17_7_a1_variants.py",
+ "threshold_selection": "fixed at 0.5 in flume_lr_plan.md section 4, not searched",
+ "provenance": "PHYSICAL_SENSOR_LAB",
+ "status": "EXPLORATORY_N8"
+}
