@@ -11,12 +11,23 @@ import pandas as pd
 HOST = os.getenv("AI_HOST", "127.0.0.1")
 PORT = int(os.getenv("AI_PORT", "8001"))
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = Path(os.getenv("PWP_MODEL_PATH", str(BASE_DIR / "D:\\IOT\\code\\landslide_module\\outputs\\module_07\\virtual_pwp\\best_virtual_pwp_model.joblib")))
+# Model path: env PWP_MODEL_PATH, else landslide-iot/models/best_virtual_pwp_model.joblib
+# (same folder the Docker setup mounts). The .joblib file is not in git.
+DEFAULT_MODEL_PATH = BASE_DIR.parent / "models" / "best_virtual_pwp_model.joblib"
+_env_model_path = os.getenv("PWP_MODEL_PATH", "").strip()
+MODEL_PATH = Path(_env_model_path).expanduser() if _env_model_path else DEFAULT_MODEL_PATH
 FEATURE_COL = "feature_soil_moisture_percent"
 MODEL_NAME = "module_07_virtual_pwp"
 
 if not MODEL_PATH.is_file():
-    raise FileNotFoundError(f"Không tìm thấy model AI1: {MODEL_PATH}")
+    source = "PWP_MODEL_PATH" if _env_model_path else "đường dẫn mặc định"
+    raise SystemExit(
+        f"Không tìm thấy model AI1 ({source}): {MODEL_PATH}\n"
+        "Cách sửa, chọn một:\n"
+        f"  1) Chép best_virtual_pwp_model.joblib (repo landside, outputs/module_07/virtual_pwp/) vào {DEFAULT_MODEL_PATH.parent}\n"
+        "  2) Đặt biến môi trường PWP_MODEL_PATH trỏ tới file, ví dụ trong PowerShell:\n"
+        '     $env:PWP_MODEL_PATH="D:\\duong\\dan\\best_virtual_pwp_model.joblib"; python ai_service.py'
+    )
 
 MODEL = joblib.load(MODEL_PATH)
 print(f"AI_MODEL_LOADED: {MODEL_PATH} ({type(MODEL).__name__})", flush=True)
