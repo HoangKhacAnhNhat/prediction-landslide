@@ -20,6 +20,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 LABELED, RUNS = DATA / "flume_packets_labeled.csv", DATA / "runs.csv"
 HORIZON_S, N_BASE = 120, 6
+REBOOT_S = 75  # the first packet comes about 70 s after power-on, so two power-ons are further apart than this
 MEASURED = ["packetSeq", "windowStartMillis", "windowEndMillis", "sampleCount", "measurementTime", "timeLocal", "soilRawMean",
             "soilMoistureRelativePct", "acc_magnitude_mean_g", "dynamic_rms_g", "dynamic_variance_m_s4", "gyro_rms_deg_s",
             "tilt_reference_mean_deg", "predictedPorePressureKpa"]
@@ -40,10 +41,15 @@ def seconds(a, b):
 def label_run(run, packets):
     """packets of one run in the order they arrived -> one dict of the LABELS columns per packet."""
     seq = [int(p["packetSeq"]) for p in packets]
+    # When the node was switched on, by the clock of the computer. A packet that only arrives late keeps its power-on.
+    switched_on = [datetime.fromisoformat(p["timeLocal"]).timestamp() - int(p["windowEndMillis"]) / 1000 for p in packets]
+    first = switched_on[0]
     power_on = part = 0
     parts, out = [], []
     for i, s in enumerate(seq):
-        power_on += i > 0 and s <= seq[i - 1]  # packetSeq starts again when the node is switched on again
+        if switched_on[i] - first > REBOOT_S:
+            power_on, first = power_on + 1, switched_on[i]
+        first = min(first, switched_on[i])
         part += i > 0 and s != seq[i - 1] + 1  # part = packets without a gap
         parts.append(part)
         out.append({"power_on": power_on})

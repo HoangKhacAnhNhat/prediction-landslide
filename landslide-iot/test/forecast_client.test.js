@@ -57,12 +57,13 @@ test("off without a URL", async () => {
 test("stores the answer and passes the AI2 probabilities on", async () => {
   await withService((body, res) => {
     assert.deepEqual(body.ai2, { Normal: 0.1, Warning: 0.7, Critical: 0.2 });
-    res.end(JSON.stringify({ packetSeq: 3, p: 0.6, alarm: true, source: "AI" }));
+    res.end(JSON.stringify({ packetSeq: 3, p: 0.6, alarm: true, source: "AI", level: "Warning" }));
   }, async (url) => {
     const p = { ...packet(3), landslideProbabilities: { Normal: 0.1, Warning: 0.7, Critical: 0.2 } };
     const out = await forecastSlide(store([packet(1), packet(2)]), p, { url });
     assert.equal(out.status, "success");
     assert.equal(out.alarm, true);
+    assert.equal(out.level, "Warning");
   });
 });
 

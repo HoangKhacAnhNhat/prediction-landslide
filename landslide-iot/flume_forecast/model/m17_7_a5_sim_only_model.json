@@ -1,0 +1,52 @@
+{
+ "model_id": "m17_7_a5_sim_only_s2",
+ "features": [
+  "dtilt20",
+  "dtilt60",
+  "tilt_abs",
+  "vib_log",
+  "gyro_ex",
+  "ai2_warning",
+  "ai2_critical"
+ ],
+ "mean": [
+  0.16244412823421636,
+  0.11613762880632925,
+  0.5550710754008916,
+  0.48735737516335453,
+  0.4879260324852812,
+  0.6725906306540712,
+  0.12645072461641985
+ ],
+ "scale": [
+  0.35762924624220827,
+  0.24092049378624658,
+  0.8295052771540193,
+  0.33578211462939206,
+  0.5351170290768801,
+  0.43618770768752707,
+  0.30125898632117004
+ ],
+ "coef": [
+  0.21452659957230766,
+  -0.04960042386235295,
+  1.4118750778059626,
+  1.0208695801425391,
+  0.939225082765685,
+  -1.138276194569877,
+  1.8097466767171053
+ ],
+ "intercept": -5.799367322098748,
+ "tau": 0.5,
+ "n_rows": 1419,
+ "n_positive": 213,
+ "training": {
+  "repo": "HoangKhacAnhNhat/landside",
+  "commit": "d3e86b0",
+  "file": "outputs/module_06/dataset_B_landslide/dataset_B_landslide.csv",
+  "sha256": "55c14a3609c706b9d8dabd6e42c99a85610df60c6f5f2a7bc6a92e7077e5b261",
+  "label": "landslide_state == Critical"
+ },
+ "provenance": "SIMULATED_SENSOR",
+ "status": "NOT_USED: only to be scored next to V4 on the next measured run"
+}

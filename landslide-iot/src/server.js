@@ -277,7 +277,8 @@ app.post("/api/sensor", async (req, res) => {
     console.log(
       `SENSOR_SAVED seq=${result.packetSeq} moisture=${result.soilMoistureRelativePct.toFixed(2)}% ` +
       `AI1=${result.aiPredictionStatus} PWP=${result.predictedPorePressureKpa ?? "null"} kPa ` +
-      `AI2=${result.landslidePredictionStatus} CLASS=${result.landslideClass ?? "null"}`
+      `AI2=${result.landslidePredictionStatus} CLASS=${result.landslideClass ?? "null"} ` +
+      `LEVEL=${result.flumeForecast?.level ?? "null"}`
     );
     return res.status(201).json({ status: "ok", message: "Feature packet saved", data: result });
   } catch (err) {

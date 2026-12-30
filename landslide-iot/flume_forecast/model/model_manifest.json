@@ -4,7 +4,7 @@
  "algorithm": "StandardScaler + LogisticRegression(C=1.0, class_weight=balanced)",
  "training_dataset": {
   "path": "data/flume_packets_labeled.csv",
-  "sha256": "4127a23bd4fab35dde96969b272fa853b74ff16ddd7747d111833ff3a281b87c",
+  "sha256": "562771a22472316225b3dce24bb7307799cb1e4e4faa6b9154c528048ba95dda",
   "filter": "in_locked_training = 1",
   "runs": [
    "run1",
@@ -37,5 +37,22 @@
   "source": "HoangKhacAnhNhat/landside d3e86b0, outputs/module_08/landslide_prediction/",
   "author": "Hoang Khac Anh Nhat"
  },
- "check": "python train.py --ai2 <best_landslide_classifier.joblib>"
+ "check": "python train.py --ai2 <best_landslide_classifier.joblib>",
+ "critical_model": {
+  "model_file": "m17_7_a5_sim_only_model.json",
+  "model_sha256": "05358cdb04781bb36e0c32661acb852feda3d5438d68cbb1e1c4704165fe4d89",
+  "used_for": "level Critical; this replaces the status NOT_USED written inside the locked file",
+  "algorithm": "StandardScaler + LogisticRegression(C=1.0, class_weight=balanced)",
+  "features": "the same 7, with the same AI2 file",
+  "training_dataset": {
+   "path": "HoangKhacAnhNhat/landside d3e86b0, outputs/module_06/dataset_B_landslide/dataset_B_landslide.csv",
+   "sha256": "55c14a3609c706b9d8dabd6e42c99a85610df60c6f5f2a7bc6a92e7077e5b261",
+   "rows": 1419,
+   "provenance": "SIMULATED_SENSOR",
+   "author": "Hoang Khac Anh Nhat"
+  },
+  "label": "landslide_state == Critical",
+  "threshold_selection": "0.5, fixed before the fit, not searched",
+  "status": "NOT_VALIDATED: never learned from a measured run"
+ }
 }
