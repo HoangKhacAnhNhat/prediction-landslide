@@ -4,7 +4,7 @@
  "algorithm": "StandardScaler + LogisticRegression(C=1.0, class_weight=balanced)",
  "training_dataset": {
   "path": "data/flume_packets_labeled.csv",
-  "sha256": "4127a23bd4fab35dde96969b272fa853b74ff16ddd7747d111833ff3a281b87c",
+  "sha256": "562771a22472316225b3dce24bb7307799cb1e4e4faa6b9154c528048ba95dda",
   "filter": "in_locked_training = 1",
   "runs": [
    "run1",
