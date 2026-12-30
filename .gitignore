@@ -3,3 +3,9 @@
 **/.env
 **/.env.*
 !**/.env.example
+
+# Firmware secrets (WiFi). Template: sketch_feb5a/secrets.example.h
+**/secrets.h
+
+# Model files are copied in by hand, never committed (AI1 default folder: landslide-iot/models/)
+**/*.joblib

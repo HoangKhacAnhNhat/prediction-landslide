@@ -19,8 +19,13 @@
 #define GMT_OFFSET_SEC 25200
 #define DAYLIGHT_OFFSET_SEC 0
 
-const char* WIFI_SSID = "BM_KHMT";
-const char* WIFI_PASSWORD = "123456789";
+// Tên và mật khẩu WiFi nằm trong secrets.h (không đưa lên git).
+// Lần đầu: chép secrets.example.h thành secrets.h trong cùng thư mục rồi điền.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#error "Thieu sketch_feb5a/secrets.h: chep secrets.example.h thanh secrets.h va dien WIFI_SSID, WIFI_PASSWORD"
+#endif
 String serverUrl = "http://192.168.1.108:5000/api/sensor";
 
 LoRa_E32 e32(&Serial2, 255, 32, 33);
