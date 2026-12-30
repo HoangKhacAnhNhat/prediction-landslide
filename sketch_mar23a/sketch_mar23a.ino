@@ -71,7 +71,7 @@ bool gravityInitialized = false;
 // These are ADC endpoints selected for the current preliminary calibration.
 // DRY = 2377, SATURATED = 1620. This is NOT absolute VWC.
 static const float ADC_DRY = 2377.0f;
-static const float ADC_SAT = 1620.0f;
+static const float ADC_SAT = 1480.0f;
 
 float calibrateSoilMoistureRelative(uint16_t raw) {
   float moisture = (ADC_DRY - (float)raw) /
